@@ -77,11 +77,12 @@ http://NAS_IP:8085
 Beim ersten Öffnen erscheint **Eigenes Konto einrichten**. Dort legst du selbst
 Benutzername und Passwort fest. Auf der Synology wird nur ein gesalzener
 Passwort-Hash gespeichert. Danach in den Dashboard-Einstellungen den eigenen
-Bitpanda-Key und optional den Finnhub-Key eintragen. Die API-Keys werden lokal in diesem Browser gespeichert und in den
-Arbeitsspeicher des zugehörigen Containers übertragen. Auf der Synology werden sie
-nicht in eine Datei geschrieben. Nach einem NAS- oder Container-Neustart genügt es,
-das Dashboard wieder in diesem Browser zu öffnen; der Browser aktiviert die Keys
-automatisch. Auf einem neuen Gerät müssen sie einmalig eingegeben werden.
+Bitpanda-, Finnhub- und Fusion-Key eintragen. Die API-Keys werden mit AES-256-GCM
+verschlüsselt im dauerhaften Datenordner des persönlichen Containers gespeichert.
+Nach einem NAS- oder Container-Neustart werden sie automatisch geladen. Auf einem
+anderen Gerät genügt die Anmeldung am eigenen Dashboard. Bestehende Browser-Keys
+werden beim ersten Öffnen nach dem Update übernommen und aus dem Browser entfernt.
+Der Browser erhält vom Server nur den Verbindungsstatus, niemals gespeicherte Keys.
 
 Cache-Dateien und Portfolio-Snapshots liegen ohne API-Keys dauerhaft unter:
 
@@ -109,21 +110,24 @@ verschlüsselt die Verbindung aber nicht. Für Zugriff außerhalb eines vollstä
 vertrauenswürdigen Heimnetzes einen Synology Reverse Proxy mit HTTPS-Zertifikat oder
 eine VPN-Verbindung verwenden; den Port nicht direkt ins Internet weiterleiten.
 
-Der Container startet nach einem NAS-Neustart automatisch. Sobald das Dashboard
-einmal im hinterlegten Browser geöffnet wurde, werden dessen Keys wieder in den
-Arbeitsspeicher übertragen. Danach werden die Kontodaten auch ohne geöffneten Browser weiter aktualisiert.
+Der Container startet nach einem NAS-Neustart automatisch und lädt die verschlüsselt
+gespeicherten Keys. Die Kontodaten werden ohne geöffneten Browser weiter aktualisiert.
 Bei verfügbarer Bitpanda-Portfoliohistorie wird lokal nur ein Tagespunkt
 fortgeschrieben; Minuten-Snapshots dienen als Rückfall bei API-Ausfällen.
 
 ## Updates mit automatischer Datensicherung
 
 Auf dem Mac kann `Synology aktualisieren.command` per Doppelklick gestartet werden.
-Das Synology-Passwort wird einmal beim Öffnen abgefragt und nur im Arbeitsspeicher
-dieses laufenden Terminal-Prozesses gehalten. Beim Öffnen wird nur Nicos Instanz aktualisiert. Danach startet `R` erneut ein
+Das Synology-Passwort wird beim ersten Start unsichtbar abgefragt, geprüft und im
+macOS-Schlüsselbund gespeichert. Bei weiteren Starts lädt der Updater es automatisch,
+sowohl im Heimnetz als auch über Tailscale. Es landet weder im Projekt noch in Logs.
+Beim Öffnen wird nur Nicos Instanz aktualisiert. Danach startet `R` erneut ein
 Update für Nico; `J` aktualisiert ausschließlich Josis Instanz. Pro Durchlauf
 werden nur Datenordner, Backup, Container-Neubau und Gesundheitscheck der gewählten
 Person ausgeführt. Das Passwort muss dafür nicht erneut eingegeben werden. Mit Enter wird das Terminalfenster geschlossen.
-Beim nächsten Öffnen der `.command`-Datei wird das Passwort wieder neu abgefragt.
+Ein abgelehntes gespeichertes Passwort wird erneut abgefragt und nach erfolgreicher
+Anmeldung ersetzt. Für eine bewusste Neueingabe kann der Updater mit
+`SYNOLOGY_PASSWORD_RESET=1 bash "Synology aktualisieren.command"` gestartet werden.
 Vor jedem Container-Neubau prüft das Script, ob die gewählte Instanz weiterhin
 ihren erwarteten Datenordner `data-nico` beziehungsweise `data-josi` verwendet. Bei einer Abweichung
 bricht es ab. Anschließend legt es außerhalb des Projektordners Sicherungen an:
@@ -146,10 +150,11 @@ Der erste Build mit dem neuen Dockerfile kann noch Abhängigkeiten installieren;
 weitere Builds verwenden den Cache, solange die Paketdateien gleich bleiben.
 Die normalen manuellen Docker-Builds über `Dockerfile` funktionieren weiterhin.
 
-Diese Archive enthalten Anmeldung, Cache und Portfolioverlauf, aber keine API-Keys.
-Die API-Keys bleiben ausschließlich in den jeweiligen Browsern und im Arbeitsspeicher
-des laufenden Containers. Der Backup-Ordner darf bei einem Projektupdate nicht
-gelöscht werden.
+Diese privaten Datenarchive enthalten Anmeldung, Cache, Portfolioverlauf sowie den
+verschlüsselten Key-Tresor und dessen Schlüssel. Beide liegen im persönlichen
+Datenordner (`credentials.json` und `credentials.key`); ein vollständiges Backup
+ermöglicht daher den Zugriff auf die Keys und darf nicht weitergegeben werden.
+Der Backup-Ordner darf bei einem Projektupdate nicht gelöscht werden.
 
 Nach erfolgreicher Einrichtung kann der SSH-Dienst in DSM wieder deaktiviert werden.
 
@@ -185,14 +190,14 @@ sudo docker compose --env-file .env.josi -p bitpanda-josi up -d --build
 ```
 
 Dein Vater öffnet `http://NAS_IP:8086`. Beim ersten Öffnen legt er Benutzername und
-Passwort selbst fest und gibt danach seinen Bitpanda-Key einmalig ein. Dein Browser
-auf Port `8085` speichert nur deinen Key; sein Browser auf Port `8086` speichert nur
-seinen Key. Weitere Personen
+Passwort selbst fest und gibt danach seinen Bitpanda-Key einmalig ein. Dein Container
+auf Port `8085` speichert nur deine Keys; sein Container auf Port `8086` speichert nur
+seine Keys. Weitere Personen
 erhalten jeweils einen neuen Port (`8087`, `8088`, …), Containernamen, Datenordner
 und eine eigene `.env.NAME`-Datei.
 
-Die Browser-Keys liegen auf dem jeweiligen Endgerät im lokalen Browserspeicher.
-Daher nur persönliche, geschützte Geräte verwenden.
+Die Keys liegen verschlüsselt im jeweiligen persönlichen Server-Datenordner.
+Jede Person meldet sich auf ihren Geräten an ihrer eigenen Dashboard-Adresse an.
 
 ## 8. Tailscale auf der Synology installieren
 
@@ -213,17 +218,32 @@ Synology ausgehend auf weitere Geräte im Tailnet zugreifen sollten.
 
 ### Updates außerhalb des Heimnetzwerks
 
-Wenn Mac und Synology über Tailscale verbunden sind, kann auch das Update-Script
-die Tailscale-IP oder den MagicDNS-Namen verwenden. Im Terminal im Projektordner:
+Beim Öffnen von **Synology aktualisieren.command** wird das Netzwerk abgefragt:
+
+- **H**: Heimnetzwerk (`192.168.0.147`).
+- **A**: außerhalb über Tailscale (`100.75.14.0`); Tailscale muss am Mac verbunden sein.
+- **R**: die beim letzten Start gewählte Verbindung erneut verwenden.
+- **W**: zwischen Heimnetzwerk und Tailscale wechseln.
+
+Die Tasten funktionieren im Terminal ohne Enter. Die Auswahl wird unter
+`~/.config/bitpanda-dashboard/update-network` gespeichert. Nach einem Update verwendet
+**R** weiterhin dasselbe Netzwerk für Nico; **J** aktualisiert Josi. **W** wechselt
+das Netzwerk und wiederholt das Update für die aktuell gewählte Person.
+Das Script zeigt auch den passenden DSM-Link an.
+
+Für direkte Aufrufe kann `SYNOLOGY_HOST` die Netzwerkauswahl weiterhin ersetzen:
 
 ```bash
-SYNOLOGY_HOST=100.x.y.z bash "Synology aktualisieren.command"
+SYNOLOGY_HOST=100.75.14.0 bash "Synology aktualisieren.command"
 ```
 
-`100.x.y.z` durch die tatsächliche Tailscale-IP der Synology ersetzen. Ohne diese
-Variable verwendet das Script weiterhin `192.168.0.147`. SSH muss auf der Synology
-aktiv und über die Verbindung erreichbar sein. Dafür wird der normale DSM-SSH-Dienst
-verwendet. Die Anzeige des Dashboards erfolgt unter `http://100.x.y.z:8085`.
+SSH muss auf der Synology aktiv und über die Verbindung erreichbar sein. Dafür wird
+der normale DSM-SSH-Dienst verwendet. Mit aktivem Tailscale ist DSM unter
+`https://100.75.14.0:5001` und Nicos Dashboard unter `http://100.75.14.0:8085`
+erreichbar, auch außerhalb des Heimnetzwerks. DSM verlangt weiterhin die normalen
+Zugangsdaten. Beim Zugriff über die IP kann eine Zertifikatswarnung erscheinen,
+wenn das Zertifikat auf einen Domainnamen ausgestellt ist.
+
 Die lokalen Verlaufsdateien und die Daten auf der Synology sind getrennte Bestände;
 das Programm-Update synchronisiert diese Historien nicht.
 
@@ -287,11 +307,10 @@ DSM-Firewall ausgeschaltet, ist dieser Schritt nicht erforderlich.
 ## 12. Verhalten nach einem Neustart
 
 Docker und Tailscale starten mit der Synology. Der Dashboard-Container läuft durch
-`restart: unless-stopped` ebenfalls wieder an. Die API-Keys werden bewusst nicht auf
-der Synology gespeichert. Nach einem NAS- oder Container-Neustart öffnet jede Person
-ihre Dashboard-Adresse einmal in dem Browser, in dem der Key hinterlegt wurde. Der
-Browser aktiviert ihn automatisch; eine erneute manuelle Eingabe ist nicht nötig.
-Anschließend läuft die Aktualisierung ohne geöffneten Browser weiter. Bei verfügbarer
+`restart: unless-stopped` ebenfalls wieder an. Die verschlüsselt gespeicherten Keys
+werden aus dem dauerhaften Datenordner geladen. Eine erneute Key-Eingabe oder ein
+geöffneter Browser ist nicht erforderlich. Auf anderen Geräten genügt die Anmeldung.
+Bei verfügbarer
 Bitpanda-Portfoliohistorie wird ein Tagespunkt fortgeschrieben, andernfalls läuft die
 Minutenaufzeichnung als Rückfall.
 

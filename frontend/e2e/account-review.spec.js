@@ -23,12 +23,13 @@ for (const width of [390, 1440]) test(`64-asset history paginates without changi
 });
 
 test('held Caterpillar resolves the current asset ID and keeps available balances distinct', async ({ page }) => {
-  const state = await mockApp(page, historyReviewFixture()); await page.goto('/#assets');
+  const state = await mockApp(page, historyReviewFixture()); await page.goto('/#bitpanda');
   const panel = page.locator('.asset-actions');
   await expect(panel.locator('.trade-balance')).toContainText('Gesamtbestand: 0,5 CAT');
   await expect(panel.locator('.trade-balance')).toContainText('Davon verfügbar: 0,5 CAT');
   await expect(panel.getByLabel('Aktion')).toHaveValue('BUY');
-  await expect(panel.getByRole('button', { name: 'Bitpanda-Preis anfordern' })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: 'Jetzt verbindlich kaufen' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Bitpanda-Preis anfordern' })).toBeVisible();
   expect(state.quotes).toBe(0); expect(state.accepted).toBe(0);
 });
 
@@ -38,12 +39,12 @@ test('missing historical EUR values can be isolated while known costs remain in 
   await expect(panel).toContainText('0,0003 SOL');
   await panel.getByRole('button', { name: 'Fehlende EUR-Werte prüfen' }).click();
   await expect(panel.getByLabel('Nur fehlende EUR-Werte')).toBeChecked();
-  await expect(panel.locator('details')).toHaveAttribute('open', '');
-  await expect(panel.locator('details')).toContainText('Solana');
-  await expect(panel.locator('details')).not.toContainText('Ethereum');
-  await expect(panel.locator('tfoot:visible')).toContainText('Nicht verfügbar');
+  await expect(panel.locator(':scope > details')).toHaveAttribute('open', '');
+  await expect(panel.locator(':scope > details')).toContainText('Solana');
+  await expect(panel.locator(':scope > details')).not.toContainText('Ethereum');
+  await expect(panel.getByLabel('Tabellensummen')).toContainText('Nicht verfügbar');
   await panel.getByLabel('Nur fehlende EUR-Werte').uncheck();
-  await expect(panel.locator('details')).toContainText('Ethereum');
+  await expect(panel.locator(':scope > details')).toContainText('Ethereum');
 });
 
 test('period list describes investment results rather than invested capital', async ({ page }) => {

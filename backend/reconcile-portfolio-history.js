@@ -15,17 +15,22 @@ export function reconcilePortfolioHistory(points = [], localPoints = [], cashflo
     if (!previous || !next || point.time - previous.time !== interval || next.time - point.time !== interval) return point;
     const end = point.time + interval;
     if (!Number.isFinite(coverageEnd) || end + window > coverageEnd) return point;
-    if (cashflows.some(flow => flow.time >= point.time - window && flow.time <= end + window)) return point;
+    const nearbyFlows = cashflows.filter(flow => flow.time >= point.time - window && flow.time <= end + window);
     const before = observations.filter(local => local.time <= end && local.time >= end - window).at(-1);
     const after = observations.find(local => local.time >= end && local.time <= end + window);
     if (!before || !after || after.time - before.time < 30_000) return point;
+    // A deposit must already be included in BOTH independent readings.
+    // Otherwise their agreement cannot establish the post-booking valuation.
+    if (nearbyFlows.some(flow => !Number.isFinite(flow.signedAmount) || flow.time >= before.time)) return point;
     const tolerance = Math.max(5, Math.min(before.value, after.value) * 0.003);
     if (Math.abs(before.value - after.value) > tolerance) return point;
     const reference = end - before.time <= after.time - end ? before : after;
     const threshold = Math.max(25, reference.value * 0.01);
+    const netBetween = (from, to) => cashflows.filter(flow => flow.time >= from && flow.time < to)
+      .reduce((sum, flow) => sum + (Number.isFinite(flow.signedAmount) ? flow.signedAmount : 0), 0);
     if (Math.abs(point.value - reference.value) <= threshold
-        || Math.abs(previous.value - reference.value) > threshold
-        || Math.abs(next.value - reference.value) > threshold) return point;
+        || Math.abs(previous.value + netBetween(point.time, end) - reference.value) > threshold
+        || Math.abs(next.value - netBetween(end, end + interval) - reference.value) > threshold) return point;
     const correction = { originalValue: point.value, referenceValue: reference.value, referenceTime: reference.time, comparedAt: end, beforeTime: before.time, afterTime: after.time };
     corrections.push({ time: point.time, ...correction });
     return { ...point, value: reference.value, correction };
@@ -69,4 +74,11 @@ export function preferFinerPortfolioHistory(points = [], finerPoints = [], cover
     references.push({time:point.time,...reference}); return {...point,value:other.value,resolutionReference:reference};
   });
   return {points:result,references};
+}
+
+// Extend total coverage only; API bucket labels and overlapping values stay intact.
+export function extendPortfolioHistory(points = [], localPoints = []) {
+  if (!points.length) return points;
+  const older = localPoints.filter(point => point.time < points[0].time);
+  return [...older.map(point => ({ ...point, savedObservation: true })), ...points];
 }

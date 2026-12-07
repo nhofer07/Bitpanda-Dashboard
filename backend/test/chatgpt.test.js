@@ -88,11 +88,20 @@ test('dashboard authentication protects ChatGPT routes even without a Bitpanda k
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dashboard-ai-route-'));
   const server = net.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const port = server.address().port; await new Promise(resolve => server.close(resolve));
   const child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DASHBOARD_DATA_DIR: directory, CREDENTIALS_STORAGE: 'memory', DASHBOARD_AUTH: 'required' }, stdio: 'ignore' });
-  t.after(async () => { if (child.exitCode === null) { const exit = new Promise(resolve => child.once('exit', resolve)); child.kill(); await exit; } await fs.rm(directory, { recursive: true, force: true }); });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exit = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      // A server still loading iCloud-backed dependencies may not process SIGTERM.
+      const force = setTimeout(() => child.kill('SIGKILL'), 1000);
+      try { await exit; } finally { clearTimeout(force); }
+    }
+    await fs.rm(directory, { recursive: true, force: true });
+  });
   const base = `http://127.0.0.1:${port}/api`;
   let ready = false;
-  for (let i = 0; i < 50; i++) { try { if ((await fetch(`${base}/auth/status`)).ok) { ready = true; break; } } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
-  assert.equal(ready, true);
+  for (let i = 0; i < 200; i++) { try { if ((await fetch(`${base}/auth/status`, { signal: AbortSignal.timeout(500) })).ok) { ready = true; break; } } catch {} await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.equal(ready, true, 'Lokaler Testserver startet nicht; gegebenenfalls iCloud-Projektdateien vollständig laden.');
   for (const endpoint of ['status', 'models']) assert.equal((await fetch(`${base}/chatgpt/${endpoint}`)).status, 401);
   assert.equal((await fetch(`${base}/chatgpt/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
   const setup = await fetch(`${base}/auth/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'test-person', password: 'temporary-test-password-123' }) });

@@ -20,6 +20,17 @@ import Foundation
   old24["chart"]=oldChart
   let migrated=try summarize(old24,overrides:[:],now:now)
   precondition(migrated.points.last!.value == 1150 && migrated.change == 50)
+  var dashboard=verified
+  dashboard.dashboardChart=DashboardWidgetChart(calculationVersion:2,points:[ChartPoint(time:viennaCalendar.startOfDay(for:now).timeIntervalSince1970,value:1100),ChartPoint(time:now.timeIntervalSince1970,value:1150)],change:50,percent:5,periodLabel:"Heute",lastPointAt:"2026-10-06T12:00:00Z")
+  let portfolioDisplay=dashboard.dashboardState(now:now)
+  precondition(portfolioDisplay.points.first!.value == 1100 && portfolioDisplay.change == 50 && portfolioDisplay.periodLabel == "Heute" && portfolioDisplay.percent == 5)
+  precondition(dashboard.points.first!.value == 1200 && dashboard.change == 50 && dashboard.periodLabel == "Heute")
+  var legacyChart=dashboard; legacyChart.dashboardChart?.calculationVersion=nil
+  precondition(legacyChart.dashboardState(now:now).points.isEmpty)
+  let unavailable=verified.portfolioChartState
+  precondition(unavailable.points.isEmpty && unavailable.change == nil && unavailable.percent == nil)
+  precondition(unavailable.periodLabel == "Heute")
+  precondition(dashboard.dashboardState(now:now.addingTimeInterval(86400)).points.isEmpty)
   var oldCached=verified; oldCached.periodLabel="24 Stunden"; oldCached.fetchedAt=now
   precondition(freshWidgetState(oldCached,now:now) == nil)
   let gains=dailyGainPoints(result)

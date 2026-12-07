@@ -5,7 +5,7 @@ const tx = (id, type, flow, amount, extra = {}) => ({ transaction_id: id, transa
 const op = (type, ...transactions) => ({ operation_type: type, transactions });
 const options = { eurCurrencyId: 'eur', trades: [{ id: 'eth-sale', attributes: { cryptocoin_symbol: 'ETH' } }] };
 const sale = op('advanced_trading_sell', tx('sale', 'sell', 'INCOMING', 1075, { trade: { trade_id: 'eth-sale' } }), tx('tax', 'tax', 'OUTGOING', 295.63));
-const refund = op('refund', tx('refund', undefined, 'INCOMING', 295.63, { compensates: 'tax', compensates_info: { operation_type: 'advanced_trading_sell', transaction_type: 'tax' } }));
+const refund = op('refund', tx('refund', undefined, 'INCOMING', 295.63, { credited_at: '2026-02-09T21:37:48Z', compensates: 'tax', compensates_info: { operation_type: 'advanced_trading_sell', transaction_type: 'tax' } }));
 
 test('fully refunded crypto withholding is zero, even if the refund arrives before the sale in the payload', () => {
   const result = calculatePaidTax([refund, sale], options);
@@ -67,4 +67,24 @@ test('cash history years without tax bookings are shown explicitly as zero', () 
   assert.equal(year.withheld, 0);
   assert.equal(result.events.some(e => e.year === '2025'), false);
   assert.equal(result.salesPaid, 295.63);
+});
+
+test('tax refunds at a crypto sale or up to five minutes after it do not reduce taxes', () => {
+  const linked = structuredClone(refund);
+  linked.transactions[0].credited_at = sale.transactions[0].credited_at;
+  const nearby = op('securities_tax_refund', tx('nearby', undefined, 'INCOMING', 10, { credited_at: '2026-02-09T21:37:47Z' }));
+  const result = calculatePaidTax([linked, nearby, sale], options);
+  assert.equal(result.salesPaid, 295.63);
+  assert.equal(result.tradeTaxes['eth-sale'], 295.63);
+  assert.equal(result.refunded, 0);
+  assert.equal(calculatePaidTax([linked, nearby, sale], { ...options, isCryptoTrade: () => false }).refunded, 305.63);
+});
+
+test('account preference excludes crypto sale tax and linked refunds while retaining securities tax', () => {
+  const stockSale = op('stock_exchange_sell', tx('stock-tax', 'tax', 'OUTGOING', 25));
+  const result = calculatePaidTax([sale, refund, stockSale], { ...options, excludeCryptoSaleTax: true });
+  assert.equal(result.tradeTaxes['eth-sale'], 0);
+  assert.equal(result.salesPaid, 25);
+  assert.equal(result.refunded, 0);
+  assert.deepEqual(result.events.map(event => event.id), ['stock-tax']);
 });

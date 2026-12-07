@@ -1,0 +1,9 @@
+[
+  {
+    "container": "app-content",
+    "before": "page-heading",
+    "after": "ai-analysis-view",
+    "gap": 20,
+    "expected": 20
+  }
+]

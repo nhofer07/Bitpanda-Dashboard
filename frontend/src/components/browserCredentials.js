@@ -29,3 +29,7 @@ export function updateBrowserCredentials(values) {
     // The backend still keeps the credentials for the current container run.
   }
 }
+
+export function clearBrowserCredentials() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+}

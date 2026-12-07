@@ -5,9 +5,9 @@ Lokales Dashboard für Portfolio, Fiat-Wallet, Gewinne/Verluste und Marktanalyse
 Für den dauerhaften Betrieb auf einer Synology NAS mit DSM 7.1.1 siehe
 [`SYNOLOGY.md`](SYNOLOGY.md). Das Docker-Setup stellt Frontend und Backend gemeinsam
 auf Port `8085` bereit und schützt den Zugriff mit einem eigenen Passwort. API-Keys
-werden im jeweiligen Benutzerbrowser gespeichert und bleiben auf der Synology nur im
-Arbeitsspeicher eines getrennten Benutzercontainers. Verlaufsdaten werden ohne Keys
-in einem eigenen Datenordner pro Benutzer gespeichert.
+werden verschlüsselt im dauerhaften Datenordner des jeweiligen Benutzercontainers
+gespeichert. Nach Neustarts und auf anderen Geräten genügt die Anmeldung am eigenen
+Dashboard. Vorhandene Browser-Keys werden beim ersten Öffnen übernommen und lokal entfernt.
 
 ## Start auf macOS
 
@@ -66,6 +66,15 @@ Stückkurse unter 10 € werden mit vier Nachkommastellen angezeigt, auch in
 Kurscharts, Kaufhistorie und Einstiegskursen. Bei sehr kleinen Kursen werden
 zusätzliche Stellen verwendet; bei sehr kleinen Chart-Bewegungen erhöht sich
 auch die Genauigkeit der Skala, damit unterschiedliche Kurse unterscheidbar bleiben. Portfolio- und Buchungsbeträge bleiben zweistellig.
+
+Der Bitpanda-Jahresverlauf wird bei laufendem Backend automatisch abgerufen und
+unter `portfolio-history-archive.json` im jeweiligen Kontoordner dauerhaft gespeichert.
+Ältere Punkte bleiben erhalten, auch wenn die API sie später nicht mehr liefert.
+Atomare Speicherung, eine Recovery-Kopie und tägliche Sicherungen schützen das Archiv.
+„Gesamt“ liest dieses Archiv und ergänzt ältere gespeicherte Kontostände. Ohne ältere Messwerte können „Gesamt“ und „1 Jahr“ identisch sein.
+Buchungen vor dem ersten Messwert werden als Datenlücke kenntlich gemacht; sie
+werden nicht als historische Portfoliowerte ausgegeben. Bei einem erweiterten
+Zeitraum wird die Rendite aus dem dargestellten Verlauf berechnet.
 
 Der Portfolioverlauf im Cockpit verwendet bevorzugt Bitpandas eigene EUR-Portfoliohistorie
 (`GET /v1/portfolio-history`) für Tag, Woche, Monat, sechs Monate und Jahr. Die
@@ -150,8 +159,9 @@ gekennzeichnet; ihre historischen Buchungen können trotzdem verfügbar sein.
 ## Private Daten und Weitergabe
 
 Keys liegen in `~/.bitpanda-dashboard/credentials.json`, außerhalb des Projektordners,
-mit Dateirechten nur für den lokalen Benutzer. Sie sind dort nicht verschlüsselt;
-Personen mit Zugriff auf dieses Benutzerkonto können sie lesen. Der Browser erhält
+verschlüsselt mit AES-256-GCM und mit Dateirechten nur für den lokalen Benutzer.
+Der zugehörige Schlüssel liegt in `credentials.key` im selben persönlichen Datenordner.
+Ein vollständiger Datenordner-Backup enthält daher auch den Zugriff auf die Keys. Der Browser erhält
 nur den Status „Hinterlegt“, niemals gespeicherte Keys.
 Depot-Caches liegen ebenfalls außerhalb des Projekts. Auf
 der Synology nutzt jede getrennte Benutzerinstanz einen stabilen Datenbestand, damit
@@ -196,7 +206,7 @@ Desktop und Handy verwenden dieselben vier Hauptbereiche: **Cockpit**,
 seine Standardansicht: Cockpit, Assets, Gewinne & Verluste beziehungsweise
 Marktanalyse. Die Unterseiten sind am Desktop über eine zweite Navigationszeile
 und am Handy über „Ansicht wechseln“ im Seitenkopf erreichbar. Der Zielrechner
-liegt unter Auswertungen, Fusion unter Markt & Handel. Einstellungen und Hilfe
+liegt unter Auswertungen, Bitpanda-Handel und Fusion unter Markt & Handel. Einstellungen und Hilfe
 stehen im Kopfbereich. Auf dem Handy ist die Hauptnavigation unten fixiert.
 Assets, Gewinne und Cashflow-Buchungen verwenden mobile Karten. Alle Tabellen
 prüfen ihre tatsächliche Breite: Passt eine Zeile nicht vollständig, werden die
@@ -283,20 +293,28 @@ Chart-Tests: `node --test backend/test/market-history.test.js`
 
 Im Feld **Investitionsbetrag** kann ein Euro-Betrag wie 100 Euro eingegeben werden.
 Der Rechner ermittelt daraus automatisch die Anteile zum aktuellen Kurs. Betrag und
-Anteile aktualisieren sich gegenseitig. Bei einem Asset ohne aktuellen Bestand wird
+Anteile aktualisieren sich gegenseitig. Unter **Nachkauf simulieren** kannst du
+einen zusätzlichen Eurobetrag oder zusätzliche Anteile eingeben. Der Rechner zeigt
+den neuen gewichteten Durchschnittspreis, die gesamte Stückzahl und die neue
+Kostenbasis. Der Nachkaufpreis ist frei änderbar; eine optionale Kaufgebühr ist im
+Eurobetrag enthalten und kommt bei Anteilseingabe zum Einsatz hinzu. Die Simulation
+ändert keine tatsächlichen Bestände. Bei einem Asset ohne aktuellen Bestand wird
 der durchschnittliche Einstieg zunächst auf den aktuellen Kurs gesetzt.
 
-## Handel & Earn auf der Asset-Seite
+## Bitpanda-Handel & Earn
 
-Die Asset-Seite verwendet die aktuelle Public API unter
-`https://api.public.bitpanda.com/v1`. Suchtreffer zeigen den aktuellen Preis und
-öffnen Chart, Positionsdetails und Handel für genau dieses Asset. Einen separaten
-Handelsreiter gibt es nicht.
+Unter **Markt & Handel → Bitpanda** liegen Kauf, Verkauf und Earn. Die Asset-Seite
+im Portfolio zeigt Charts, Bestände und Transaktionshistorie. Ihr Button
+**Handeln** übernimmt das ausgewählte Asset in den Bitpanda-Handel; **Asset ansehen**
+führt mit demselben Asset zurück. Die Auswahl bleibt beim Neuladen erhalten.
+Auch Assets ohne eigene Position lassen sich über den Bitpanda-Katalog suchen.
+Fusion behält seine eigene Unterseite.
 
-Trades laufen absichtlich zweistufig: Das Dashboard fordert zuerst eine zeitlich
-begrenzte Quote mit Preis, Gebühr, Kosteninformationen und Warnungen an. Erst nach
-der Texteingabe `JETZT HANDELN` wird sie akzeptiert. Staking und Unstaking erfordern
-`EARN BESTÄTIGEN`. Diese Bestätigungen werden zusätzlich im Backend geprüft.
+Der Kaufbutton lädt den aktuellen Bitpanda-Preis und führt den Kauf direkt aus.
+Beim Verkauf wird zuerst eine zeitlich begrenzte Quote mit Preis und Gebühren
+angefordert; der abschließende Verkaufsbutton führt sie aus. Earn verlangt
+weiterhin `EARN BESTÄTIGEN`. Die API-Anbindung nutzt die aktuelle Public API
+unter `https://api.public.bitpanda.com/v1`.
 
 Earn wird nur bei Kryptowährungen angeboten, die im eigenen Portfolio vorhanden
 sind und für die Bitpanda eine aktive Earn-Konfiguration meldet. Damit kann kein
@@ -338,3 +356,47 @@ Die Asset-Quote und das Fusion-Orderformular zeigen den geschätzten Gewinn/Verl
 Beim Kauf kann ein späterer Verkaufskurs als Szenario eingegeben werden. Das ist eine hypothetische Rendite für die neu gekaufte Menge, kein bereits realisierter Gewinn. Maßgeblich bleibt die endgültige Bitpanda-Abrechnung.
 
 Für identische, abgeschlossene Schlusszeitpunkte verwendet der Jahreschart die höher aufgelösten Tageswerte aus dem Sechsmonatsverlauf. Die Jahres-Originaldaten bleiben im Vergleich nachvollziehbar. Zeitstempel und Bucket-Längen des Jahresrasters bleiben für die Cashflow-Zuordnung erhalten. Auch der Jahreschart startet in der bereinigten Ansicht; tatsächliche Eurobestände sind manuell umschaltbar.
+
+Die heutige Portfolioentwicklung im Cockpit, im Kalender und in den nativen Mac-Widgets
+verwendet dieselbe bereinigte Bitpanda-Tageshistorie ab 00:00 Uhr Europe/Vienna.
+Die mit Abschnittsanfängen beschrifteten API-Schlusswerte werden ihrer Schlusszeit
+zugeordnet. Ergebnis = letzter Wert − Ausgangswert − Netto-Cashflows; Prozent =
+Ergebnis / Ausgangswert. Dies ist ein Ergebnis bezogen auf das Startkapital, keine
+zeitgewichtete oder rollierende 24-Stunden-Rendite. Bei fehlendem Tagesbeginn wird
+der erfasste Teilzeitraum gekennzeichnet. Historische Kalendertage bleiben auf Basis
+gespeicherter Tagesstände; für heute werden diese nicht als Ersatz verwendet.
+
+### Wertalarme und Push-Benachrichtigungen
+
+Unter **Einstellungen → Benachrichtigungen** lassen sich Handy und Laptop getrennt
+aktivieren. Auf jedem empfangenden Browser einmal **Dieses Gerät freischalten**
+anklicken und die Browserberechtigung erlauben; **Test senden** prüft die Zustellung.
+Die Gruppe des aktuellen Geräts kann manuell gewählt werden.
+
+Asset-Kursalarme werden direkt unter dem Chart auf der jeweiligen Asset-Seite
+angelegt, erneut aktiviert und entfernt. Bestehende Alarme bleiben erhalten.
+Die Einstellungen enthalten Gerätefreigaben und Portfolio-Alarme.
+
+Alarme gelten für EUR-Stückkurse der gehaltenen Assets oder den gesamten
+Portfoliowert inklusive Liquidität. Die Richtung wird beim Speichern automatisch aus dem angezeigten aktuellen Wert
+bestimmt: Ein niedrigeres Ziel löst nach unten aus, ein höheres nach oben.
+Gleichheit zählt als erreicht. Die Richtung bleibt bis zur Auslösung erhalten; beim
+erneuten Aktivieren wird sie neu aus dem aktuellen Wert bestimmt. Bis zu 100 Alarme
+für Assets und Portfolio können unabhängig voneinander bestehen. Jeder Alarm löst einmal aus, auch wenn die Grenze beim ersten aktuellen Abruf
+bereits erreicht ist. Danach kann er erneut aktiviert oder entfernt werden.
+Auslösungen bleiben im Verlauf sichtbar, auch ohne aktivierte Empfänger.
+
+Das laufende Backend prüft neue Dashboarddaten ungefähr jede Minute. Fehlerhafte
+oder veraltete Daten lösen keine Alarme aus. Push funktioniert auch bei geschlossenem
+Dashboard, benötigt aber Internet und einen Browser mit Push-Unterstützung sowie
+HTTPS (lokal auch localhost). Auf iPhone/iPad ab iOS 16.4 muss das Dashboard zum
+Home-Bildschirm hinzugefügt und von dort geöffnet werden. Browser- und Systemeinstellungen
+können die Anzeige unterdrücken. Die tatsächliche Zustellung lässt sich nur auf dem
+jeweiligen freigeschalteten Gerät prüfen.
+
+Push-Schlüssel, Geräteanmeldungen und Alarme werden im jeweiligen Kontoordner in
+`notifications.json` mit eingeschränkten Dateirechten gespeichert. Push-Inhalte
+enthalten den Assetnamen beziehungsweise Portfolio und den erreichten EUR-Wert;
+sie werden verschlüsselt über den Push-Dienst des Browsers zugestellt. Vorübergehend
+fehlgeschlagene Zustellungen werden bei weiteren Aktualisierungen bis zu einer Stunde
+erneut versucht, abgelaufene Browseranmeldungen werden entfernt.

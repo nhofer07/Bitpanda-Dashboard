@@ -16,6 +16,13 @@
   {
     "container": "calculator-view",
     "before": "calculator-grid",
+    "after": "mobile-disclosure ",
+    "gap": 20,
+    "expected": 20
+  },
+  {
+    "container": "calculator-view",
+    "before": "mobile-disclosure ",
     "after": "stats-grid calculator-results",
     "gap": 20,
     "expected": 20

@@ -43,13 +43,16 @@ export function calendarCashflows(transactions = [], cashflowOverrides = {}) {
   }).filter(flow => Number.isFinite(flow.time) && Number.isFinite(flow.signed) && flow.signed !== 0);
 }
 
-export function buildPortfolioDays({ snapshots = [], currentValue, loadedAt, historyStartedAt, transactions = [], cashflowOverrides = {}, now = Date.now() }) {
+export function buildPortfolioDays({ dailyOpenings = {}, snapshots = [], currentValue, loadedAt, historyStartedAt, transactions = [], cashflowOverrides = {}, now = Date.now() }) {
   const byTime = new Map();
   const historyStart = Date.parse(historyStartedAt) || 0;
   for (const point of [...snapshots, { createdAt: loadedAt, totalValue: currentValue }]) {
     const time = Date.parse(point?.createdAt);
     const value = point?.totalValue;
     if (Number.isFinite(time) && time >= historyStart && time <= now && typeof value === "number" && Number.isFinite(value) && value >= 0) byTime.set(time, { time, value, key: calendarDate(time) });
+  }
+  for (const [key, opening] of Object.entries(dailyOpenings)) {
+    if (opening.time <= now) byTime.set(opening.time, { ...opening, key });
   }
   const points = [...byTime.values()].sort((a, b) => a.time - b.time);
   const groups = new Map();
@@ -64,11 +67,15 @@ export function buildPortfolioDays({ snapshots = [], currentValue, loadedAt, his
     const previousDate = new Date(`${key}T12:00:00Z`);
     previousDate.setUTCDate(previousDate.getUTCDate() - 1);
     const consecutive = previous?.key === previousDate.toISOString().slice(0, 10);
-    const first = consecutive ? previous : recorded[0];
-    const last = recorded.at(-1);
+    const opening = dailyOpenings[key];
+    const first = opening || (consecutive ? previous : recorded[0]);
+    const nextDate = new Date(`${key}T12:00:00Z`);
+    nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+    const closing = dailyOpenings[nextDate.toISOString().slice(0, 10)];
+    const last = closing && !closing.partial && closing.time <= now ? closing : recorded.at(-1);
     const cashflow = flows.filter(flow => flow.time > first.time && flow.time <= last.time).reduce((sum, flow) => sum + flow.signed, 0);
     const gain = first.time !== last.time ? last.value - first.value - cashflow : null;
-    days.set(key, { key, gain, percent: gain != null && first.value > 0 ? gain / first.value * 100 : null, first, last, cashflow, partial: !consecutive, count: recorded.length });
+    days.set(key, { key, gain, percent: gain != null && first.value > 0 ? gain / first.value * 100 : null, first, last, cashflow, partial: opening ? opening.partial : !consecutive, count: recorded.length });
     previous = last;
   }
   return days;

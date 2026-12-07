@@ -78,3 +78,20 @@ test("fiat netto handles empty history and net outflows", () => {
     transaction("withdrawal", "withdrawal", "outgoing", 100)
   ]).fiatNet, -100);
 });
+
+test("reclassifying expenses as transfers preserves net deposits and account result", () => {
+  const items = [
+    transaction("deposit", "deposit", "incoming", 1000),
+    transaction("card", "transfer", "outgoing", 50),
+    transaction("withdrawal", "withdrawal", "outgoing", 200)
+  ];
+  const before = buildCashflowTotals(items);
+  const after = buildCashflowTotals(items, { card: "transfer", withdrawal: "transfer" });
+
+  assert.equal(before.fiatNet, 750);
+  assert.equal(after.fiatNet, before.fiatNet);
+  assert.equal(after.net, before.net);
+  assert.equal(800 - after.fiatNet, 800 - before.fiatNet);
+  assert.equal(after.expenses, 0);
+  assert.equal(after.transfers, 250);
+});

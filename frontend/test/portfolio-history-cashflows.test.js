@@ -52,3 +52,19 @@ test('missing history intervals do not assign a later booking to an older valuat
  assert.equal(result.calculation[0].time,series.at(-1).time);
  assert.equal(result.markers[0].time,flow.time);
 });
+
+test('boundary deposit reflected one bucket late uses independently confirmed balances', () => {
+ const series = [3083.83,3074.37,3267.09,3310.77].map((value,i)=>({time:time('2026-11-17T08:00Z')+i*3600000,value}));
+ const deposit = {id:'boundary',time:time('2026-11-17T09:59:50Z'),signedAmount:200,value:200};
+ const observations = [{time:time('2026-11-17T09:59:08Z'),value:3074},{time:time('2026-11-17T10:00:08Z'),value:3274}];
+ const result = portfolioHistoryCashflows(series,[deposit],'2026-11-17T12:00Z',observations);
+ assert.equal(result.calculation[0].time,series[2].time);
+ assert.equal(result.markers[0].time,deposit.time);
+ const adjusted = cashflowAdjustedPoints(series,result.calculation);
+ assert.equal(adjusted[1].adjustedValue,3274.37);
+ assert.ok(Math.abs(adjusted[2].adjustedValue-adjusted[1].adjustedValue)<10);
+ for(const evidence of [[],observations.slice(0,1),observations.map(p=>({...p,synthetic:true})),observations.map(p=>({...p,value:3074}))]) {
+   assert.equal(portfolioHistoryCashflows(series,[deposit],'2026-11-17T12:00Z',evidence).calculation[0].time,series[1].time);
+ }
+ assert.equal(series[1].value,3074.37);
+});

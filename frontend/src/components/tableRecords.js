@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement } from 'react';
+import { Children, Fragment, isValidElement, cloneElement } from 'react';
 
 function elements(children) {
   const result = [];
@@ -34,7 +34,7 @@ export function tableRecords(children) {
   const rows = sections.filter(section => section.type === 'tbody').flatMap(section => elements(section.props.children)).filter(row => row.type === 'tr');
   const foot = sections.filter(section => section.type === 'tfoot').flatMap(section => elements(section.props.children)).filter(row => row.type === 'tr');
   const identity = Math.max(0, headers.findIndex(header => /^Asset(?:$|\s|\s*\/)|^Kategorie$|^Jahr$/.test(header.label)));
-  const priorities = [/^Gesamt$|^KESt gesamt$/, /^Netto|^Verkäufe · netto|^Gewinn|^Nach Gebühr$/, /^Rendite|^Aktueller Wert|^Steuerzahlung|^Quellensteuer$/, /^Bestand danach|^API-Eurobetrag|^Handelsgebühr$/];
+  const priorities = [/^Gesamt$|^KESt gesamt$|^Betrag$/, /^Netto|^Verkäufe · netto|^Gewinn|^Nach Gebühr$/, /^Rendite|^Aktueller Wert|^Steuerzahlung|^Quellensteuer$/, /^Bestand danach|^API-Eurobetrag|^Handelsgebühr$/];
   let value = -1;
   for (const pattern of priorities) {
     value = headers.findIndex((header, index) => index !== identity && pattern.test(header.label));
@@ -45,4 +45,17 @@ export function tableRecords(children) {
     rows: rows.map((row, index) => ({ key: row.key ?? index, cells: cells(row, headers), onClick: row.props.onClick })),
     totals: foot.map((row, index) => ({ key: row.key ?? index, cells: cells(row, headers) }))
   };
+}
+
+// Limit only body rows; keep headers and totals for the complete selection.
+export function tablePreview(children, limit) {
+  if (limit <= 0) return children;
+  let remaining = limit;
+  return elements(children).map((section, index) => {
+    if (section.type !== 'tbody') return cloneElement(section, { key: section.key ?? `section-${index}` });
+    const rows = elements(section.props.children);
+    const preview = rows.slice(0, remaining);
+    remaining = Math.max(0, remaining - rows.length);
+    return cloneElement(section, { key: section.key ?? `section-${index}` }, preview);
+  });
 }

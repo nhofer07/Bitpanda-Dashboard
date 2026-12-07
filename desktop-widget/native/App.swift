@@ -9,6 +9,8 @@ import WidgetKit
             SharedStore.save(state,name:"portfolio.json")
             WidgetCenter.shared.reloadAllTimelines()
             print(state.offline ? "Widgets: Offline" : "Widgets: Verbunden (\(state.source))")
+            let displayed=state.portfolioChartState
+            print("Dashboard-Chart: \(displayed.points.count) bereinigte Messpunkte · \(displayed.periodLabel ?? "unbekannt")")
             print("Abruf: \(state.fetchedAt?.ISO8601Format() ?? "unbekannt") · Datenstand: \(state.loadedAt?.ISO8601Format() ?? "unbekannt") · \(state.points.count) Messpunkte · \(state.periodLabel ?? (state.completeDay ? "Heute" : "Teilzeitraum"))")
             exit(state.offline ? 1 : 0)
         }
@@ -42,7 +44,7 @@ struct SettingsView: View {
                 }
                 Spacer()
             }
-            PortfolioCard(state:state).padding(14).frame(width:170,height:170).background(Color(red:0.07,green:0.14,blue:0.12),in:RoundedRectangle(cornerRadius:22)).environment(\.colorScheme,.dark)
+            PortfolioCard(state:state.portfolioChartState).padding(14).frame(width:170,height:170).background(Color(red:0.07,green:0.14,blue:0.12),in:RoundedRectangle(cornerRadius:22)).environment(\.colorScheme,.dark)
             Grid(alignment:.leading,horizontalSpacing:10,verticalSpacing:10) {
                 GridRow { Text("Heimnetz"); TextField("http://192.168.0.147:8085",text:$config.homeURL); Button("Anmelden"){loginURL=config.homeURL;showLogin=true} }
                 GridRow { Text("Unterwegs"); TextField("Synology-/Tailscale-Adresse",text:$config.remoteURL); Button("Anmelden"){loginURL=config.remoteURL;showLogin=true}.disabled(config.remoteURL.isEmpty) }

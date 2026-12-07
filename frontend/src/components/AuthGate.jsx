@@ -1,3 +1,4 @@
+import dashboardMark from "../favicon.svg";
 import { useEffect, useState } from "react";
 
 export default function AuthGate({ children }) {
@@ -37,7 +38,7 @@ export default function AuthGate({ children }) {
   return <main className="auth-page">
     <div className="auth-shell">
       <section className="auth-intro">
-        <div className="auth-mark" aria-hidden="true"><span /></div>
+        <img className="auth-mark" src={dashboardMark} alt="" width="42" height="42" />
         <div><div className="eyebrow">Bitpanda Dashboard</div><h1>Dein Portfolio.<br />Klar im Blick.</h1></div>
         <p>Eine private Übersicht für Portfolio, Cashflow und Marktbewegungen – direkt auf deiner Synology.</p>
         <div className="auth-security"><span aria-hidden="true">✓</span><div><strong>Persönlich geschützt</strong><small>Deine Anmeldung bleibt getrennt von deinem Bitpanda-Zugang.</small></div></div>

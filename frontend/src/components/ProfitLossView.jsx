@@ -1,3 +1,4 @@
+import MobileDisclosure from "./MobileDisclosure.jsx";
 import SectionShortcuts from "./SectionShortcuts.jsx";
 import AdaptiveTable from "./AdaptiveTable.jsx";
 import { formatCurrency as eur, formatNumber as num, formatPercent as percent } from "./formatters.js";
@@ -17,9 +18,9 @@ const assetSymbol = asset => asset.assetKey || asset.name || "-";
 const visibleCategory = item => (item.category || "other") !== "other";
 const isCashPlusAsset = asset => String(asset?.assetKey || asset?.name || "").toUpperCase() === "BCPEUR";
 const profitModes = {
-  realized: { title: "Gewinn / Verlust aus Verkäufen · netto", column: "Verkäufe · netto" },
-  unrealized: { title: "Unrealisierter Gewinn / Verlust", column: "Unrealisiert" },
-  combined: { title: "Verkäufe netto + unrealisierter Gewinn / Verlust", column: "Gesamt" }
+  realized: { label: 'Realisiert', title: "Gewinn / Verlust aus Verkäufen · netto", column: "Verkäufe · netto", description: 'Ergebnisse abgeschlossener Verkäufe nach Gebühren und gebuchter Steuer.' },
+  unrealized: { label: 'Unrealisiert', title: "Unrealisierter Gewinn / Verlust", column: "Unrealisiert", description: 'Kursgewinn oder -verlust deiner offenen Positionen. Ändert sich auch ohne Verkauf.' },
+  combined: { label: 'Gesamt', title: "Verkäufe netto + unrealisierter Gewinn / Verlust", column: "Gesamt", description: 'Realisierte Verkaufsergebnisse plus offene Kursgewinne und -verluste. Ohne Dividenden und sonstige Erträge.' }
 };
 
 function calculateAssetNetResults(asset) {
@@ -103,7 +104,7 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
       averageEntrySource: openPosition?.averageEntrySource,
       currentValue: openPosition?.currentValue ?? null,
       currentPrice: openPosition?.currentPrice ?? null,
-      unrealizedProfit: Number(openPosition?.unrealizedProfit || 0),
+      unrealizedProfit: openPosition && openPosition.unrealizedProfit == null ? null : Number(openPosition?.unrealizedProfit || 0),
       unrealizedProfitPercent: openPosition?.unrealizedProfitPercent ?? null,
       netRealizedProfit: Number(asset.realizedProfit || 0)
     };
@@ -142,7 +143,6 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
   const hiddenCount = assets.filter(asset => hiddenSet.has(String(asset.assetKey))).length;
   const isCompleteView = visible.length === enrichedAssets.length;
   const generalTaxAdjustment = isCompleteView ? Number(data.unallocatedTaxAdjustment || 0) : 0;
-  const totalProfit = visible.reduce((sum, asset) => sum + getProfitValue(asset, profitMode), 0) - (profitMode === "unrealized" ? 0 : generalTaxAdjustment);
   const totalGrossProfit = visible.reduce((sum, asset) => sum + Number(asset.grossRealizedProfit || 0), 0);
   const totalTradingFees = visible.reduce((sum, asset) => sum + Number(asset.tradingFees || 0), 0);
   const totalFinancingFees = visible.reduce((sum, asset) => sum + Number(asset.financingFees || 0), 0);
@@ -178,7 +178,7 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
       <PageIntro>
         <div>
 
-          <PageDescription summary="Realisierte Ergebnisse nach Gebühren und Steuern, aufgeteilt nach Asset und Anlageklasse.">
+          <PageDescription summary="Vergleiche abgeschlossene Verkäufe mit den Kursgewinnen und -verlusten deiner offenen Positionen.">
             Brutto G/V basiert auf den Fiat-Beträgen vor Kauf- und Verkaufsgebühren. Netto G/V berücksichtigt die ausgewiesenen Handelsgebühren und gebuchte KESt nach zugeordneten Erstattungen. Die gesamte bezahlte KESt enthält zusätzlich allgemeine Steuererstattungen und bezahlte Nachforderungen.
             Gebühren und bezahlte KESt stammen aus den Bitpanda-Buchungen. Kostenbasis und Gewinne werden daraus berechnet. Bezahlte KESt und Quellensteuer gelten für alle geladenen Jahre und Assets; die übrigen Kennzahlen folgen deiner Auswahl. Allgemeine Steuerkorrekturen sind im Gesamtergebnis aller Assets enthalten und werden keinem einzelnen Asset zugeteilt.
           </PageDescription>
@@ -189,17 +189,26 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
         </div>
       </PageIntro>
 
-      <SectionShortcuts label="Bereiche der Gewinnauswertung" items={[{ id: 'profit-summary', label: 'Überblick' }, { id: 'profit-ranking', label: 'Gewinner & Verlierer' }, { id: 'profit-assets', label: 'Alle Assets' }]} />
-      <div className="view-panel">
+      <SectionShortcuts label="Bereiche der Gewinnauswertung" items={[{ id: 'profit-summary', label: 'Überblick' }, { id: 'profit-assets', label: 'Alle Assets' }, { id: 'profit-ranking', label: 'Gewinner & Verlierer' }]} />
+      <section id="profit-summary" tabIndex={-1} className="profit-mode-panel" aria-label="Ergebnisart auswählen">
+        <div className="profit-mode-heading"><span className="eyebrow">Ergebnisart</span><span>{visible.length} Assets · {categoryFilter === 'all' ? 'Alle Anlageklassen' : allCategorySummary.find(item => item.category === categoryFilter)?.categoryLabel} · Alle Jahre</span></div>
+        <div className="profit-mode-options" role="group" aria-label="Gewinnart umschalten">
+          {Object.entries(profitModes).map(([key, config]) => {
+            const incomplete = visible.some(asset => getProfitValue(asset, key) == null);
+            const amount = incomplete ? null : visible.reduce((sum, asset) => sum + getProfitValue(asset, key), 0) - (key === 'unrealized' ? 0 : generalTaxAdjustment);
+            return <button key={key} className={profitMode === key ? 'active' : ''} aria-label={config.label} aria-pressed={profitMode === key} aria-describedby={`profit-${key}-amount profit-mode-description`} onClick={() => setProfitMode(key)}>
+              <span className="profit-mode-label">{config.label}<span aria-hidden="true">{profitMode === key ? '●' : '○'}</span></span>
+              <strong id={`profit-${key}-amount`} className={amount == null ? 'muted' : amount >= 0 ? 'positive' : 'negative'}>{eur(amount)}</strong>
+              <small>{incomplete ? 'Bewertung unvollständig' : key === 'realized' ? 'Abgeschlossene Verkäufe · netto' : key === 'unrealized' ? 'Offene Positionen · Kursentwicklung' : 'Verkäufe netto + offene Positionen'}</small>
+            </button>;
+          })}
+        </div>
+        <p id="profit-mode-description" role="status"><strong>Aktive Ansicht: {profitModes[profitMode].label}.</strong> {profitModes[profitMode].description} Die Auswahl gilt für Anlageklassen, Rangliste und Asset-Ergebnisse.</p>
+      </section>
+      <div className="view-panel profit-filter-panel">
         <div className="segmented-control" aria-label="Ansicht umschalten">
           <button className={mode === "saved" ? "active" : ""} onClick={() => setMode("saved")}>Gespeicherte Ansicht</button>
           <button className={mode === "all" ? "active" : ""} onClick={() => setMode("all")}>Alle Assets</button>
-        </div>
-
-        <div className="segmented-control" aria-label="Gewinnart umschalten">
-          <button className={profitMode === "realized" ? "active" : ""} onClick={() => setProfitMode("realized")}>Realisiert</button>
-          <button className={profitMode === "unrealized" ? "active" : ""} onClick={() => setProfitMode("unrealized")}>Unrealisiert</button>
-          <button className={profitMode === "combined" ? "active" : ""} onClick={() => setProfitMode("combined")}>Gesamt</button>
         </div>
 
         <div className="segmented-control category-control" aria-label="Anlageklasse filtern">
@@ -226,14 +235,15 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
 
 
 
-      <div id="profit-summary" tabIndex={-1} className="stats-grid profit-stats-grid">
-        <Metric title={profitModes[profitMode].title} value={eur(totalProfit)} tone={totalProfit >= 0 ? "positive" : "negative"} />
+      <details className="profit-cost-details table-card"><summary>Kosten & Steuern im Detail <span>Gebühren, Brutto-Ergebnis und gebuchte Steuern</span></summary>
+      <div className="stats-grid profit-stats-grid">
         <Metric title="Gewinn / Verlust aus Verkäufen · brutto" value={eur(totalGrossProfit)} tone={totalGrossProfit >= 0 ? "positive" : "negative"} />
         <Metric title="Trading-Gebühren" value={eur(totalTradingFees)} />
         <Metric title="Hebel-Finanzierungskosten" value={eur(totalFinancingFees)} />
         <Metric title="Bezahlte KESt aus Verkäufen · gesamt" value={data.paidTax?.available ? eur(data.paidTax.salesPaid) : "Nicht verfügbar"} />
         <Metric title="Bezahlte Quellensteuer · gesamt" value={paidDividendTax == null ? "Nicht verfügbar" : eur(paidDividendTax)} />
       </div>
+      </details>
 
       {!data.paidTax?.available && <div className="info-box">{data.paidTax?.error || "Steuerbuchungen sind noch nicht verfügbar. Bitte Dashboard aktualisieren."} Gewinne enthalten solange keinen KESt-Abzug.</div>}
 
@@ -241,13 +251,12 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
 
       <CategoryOverview summary={categorySummary} mode={profitMode} />
 
-      <div id="profit-ranking" tabIndex={-1}><Ranking items={ranking} mode={profitMode} /></div>
-
       <div id="profit-assets" tabIndex={-1} className="toolbar profit-assets-toolbar">
         <input
           className="search-input"
           value={search}
           onChange={event => setSearch(event.target.value)}
+          aria-label="Gewinnergebnisse nach Asset durchsuchen"
           placeholder="Asset suchen..."
         />
         <label className="profit-sort-control">
@@ -271,9 +280,12 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
           const result = getProfitValue(asset, profitMode);
           const hidden = hiddenSet.has(String(asset.assetKey));
           return <article className="mobile-profit-card" key={asset.assetKey}>
-            <header><div><strong>{assetTitle(asset)}</strong><small>{assetSymbol(asset)} · {categoryLabel(asset)}</small>{incompleteAssets.has(asset.assetKey) && <small className="data-gap-label">Kostenbasis unvollständig</small>}</div><strong className={result >= 0 ? "positive" : "negative"}>{eur(result)}</strong></header>
+            <header><div><strong>{assetTitle(asset)}</strong><small>{assetSymbol(asset)} · {categoryLabel(asset)}</small>{incompleteAssets.has(asset.assetKey) && <small className="data-gap-label">Kostenbasis unvollständig</small>}</div><strong className={result == null ? "muted" : result >= 0 ? "positive" : "negative"}>{eur(result)}</strong></header>
             <small>{profitModes[profitMode].column} · <DataQuality /></small>
-            <details><summary>Gebühren & weitere Werte</summary><dl>
+            <details><summary>Ergebnisse, Gebühren & weitere Werte</summary><dl>
+              <div><dt>Realisiert · netto</dt><dd>{eur(getProfitValue(asset, "realized"))}</dd></div>
+              <div><dt>Unrealisiert</dt><dd>{eur(getProfitValue(asset, "unrealized"))}</dd></div>
+              <div><dt>Gesamt</dt><dd>{eur(getProfitValue(asset, "combined"))}</dd></div>
               <div><dt>Verkäufe · brutto</dt><dd>{eur(asset.grossRealizedProfit)}</dd></div>
               <div><dt>Gebühren inkl. Finanzierung</dt><dd>{eur(Number(asset.tradingFees || 0) + Number(asset.financingFees || 0))}</dd></div>
               <div><dt>Gebuchte KESt</dt><dd>{eur(asset.estimatedTax)}</dd></div>
@@ -285,13 +297,12 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
         })}
       </div>
       <div className="table-card profit-desktop-table">
-        <AdaptiveTable className="clean-table">
+        <AdaptiveTable className="clean-table" previewLimit={0}>
           <thead>
-            <tr>{["Asset", profitModes[profitMode].column, "Brutto G/V", "Gebühren", "KESt", "Gekauft", "Verkauft", "Restmenge", "Käufe", "Verkäufe", "Gespeicherte Ansicht", "Details"].map(header => <th key={header}>{header}</th>)}</tr>
+            <tr><th>Asset</th>{Object.entries(profitModes).map(([key, config]) => <th key={key} className={profitMode === key ? "selected-result-column" : ""}>{config.label}{key === "realized" ? " · netto" : ""}</th>)}<th>Restmenge</th><th>Aktionen</th></tr>
           </thead>
           <tbody>
             {pagedAssets.map(asset => {
-              const profit = getProfitValue(asset, profitMode);
               const isOpen = open === asset.assetKey;
               const isHidden = hiddenSet.has(String(asset.assetKey));
 
@@ -303,16 +314,12 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
                       <small className="fee-detail-meta">{assetSymbol(asset)} · {categoryLabel(asset)}</small>
                       {incompleteAssets.has(asset.assetKey) && <small className="data-gap-label">Kostenbasis unvollständig</small>}
                     </td>
-                    <td className={profit >= 0 ? "positive strong" : "negative strong"}>{eur(profit)}</td>
-                    <td className={Number(asset.grossRealizedProfit || 0) >= 0 ? "positive" : "negative"}>{eur(asset.grossRealizedProfit)}</td>
-                    <td>{eur(Number(asset.tradingFees || 0) + Number(asset.financingFees || 0))}</td>
-                    <td>{eur(asset.estimatedTax)}</td>
-                    <td>{eur(asset.totalBoughtFiat)}</td>
-                    <td>{eur(asset.totalSoldFiat)}</td>
+                    {Object.keys(profitModes).map(key => {
+                      const value = getProfitValue(asset, key);
+                      return <td key={key} className={`${value == null ? "muted" : value >= 0 ? "positive" : "negative"} ${profitMode === key ? "selected-result-column strong" : ""}`}>{eur(value)}</td>;
+                    })}
                     <td>{num(asset.currentQuantity)}</td>
-                    <td>{asset.buyCount}</td>
-                    <td>{asset.sellCount}</td>
-                    <td>
+                    <td><div className="profit-row-actions">
                       {isHidden ? (
                         <button className="restore-button small-button" onClick={() => addBackToSavedView(asset.assetKey)}>
                           Wieder hinzufügen
@@ -322,16 +329,14 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
                           Ausblenden
                         </button>
                       )}
-                    </td>
-                    <td>
                       <button className="secondary-button small-button" onClick={() => onSelectAsset ? onSelectAsset(asset) : setOpen(isOpen ? null : asset.assetKey)}>
                         {onSelectAsset ? "Details" : isOpen ? "Schließen" : "Öffnen"}
                       </button>
-                    </td>
+                    </div></td>
                   </tr>
                   {!onSelectAsset && isOpen && (
                     <tr>
-                      <td colSpan="12" className="details-row">
+                      <td colSpan="6" className="details-row">
                         <Details asset={asset} />
                       </td>
                     </tr>
@@ -347,6 +352,8 @@ export default function ProfitLossView({ onSelectAsset, dashboardData }) {
         <span aria-live="polite">{currentPage * pageSize + 1}–{Math.min((currentPage + 1) * pageSize, sortedAssets.length)} von {sortedAssets.length} Assets</span>
         <div><button className="secondary-button" disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)}>Zurück</button><span>Seite {currentPage + 1} / {pageCount}</span><button className="secondary-button" disabled={currentPage >= pageCount - 1} onClick={() => changePage(currentPage + 1)}>Weiter</button></div>
       </nav>}
+
+      <MobileDisclosure title="Größte Gewinne & Verluste"><div id="profit-ranking" tabIndex={-1}><Ranking items={ranking} mode={profitMode} /></div></MobileDisclosure>
 
       {visible.length === 0 && (
         <div className="empty-state">
@@ -383,7 +390,9 @@ function buildCategorySummary(assets, mode = "realized") {
     };
 
     item.assetCount += 1;
-    item.realizedProfit += getProfitValue(asset, mode);
+    const result = getProfitValue(asset, mode);
+    if (result == null) item.incomplete = true;
+    item.realizedProfit += result || 0;
     item.totalBoughtFiat += Number(asset.totalBoughtFiat || 0);
     item.grossRealizedProfit += Number(asset.grossRealizedProfit || 0);
     item.grossGains += Math.max(0, Number(asset.grossRealizedProfit || 0));
@@ -395,6 +404,7 @@ function buildCategorySummary(assets, mode = "realized") {
     item.netGains += Math.max(0, assetNetProfit);
     item.netLosses += Math.min(0, assetNetProfit);
     item.unrealizedProfit += Number(asset.unrealizedProfit || 0);
+    if (asset.unrealizedProfit === null) item.unrealizedIncomplete = true;
     item.currentValue += Number(asset.currentValue || 0);
     item.costBasis += Number(asset.costBasis || 0);
     map.set(category, item);
@@ -432,11 +442,11 @@ function CategoryOverview({ summary, mode }) {
             const netProfit = Number(item.netRealizedProfit || 0);
             const netGains = Number(item.netGains || 0);
             const netLosses = Number(item.netLosses || 0);
-            const unrealizedProfit = Number(item.unrealizedProfit || 0);
-            const selectedProfit = Number(item.realizedProfit || 0);
+            const unrealizedProfit = item.unrealizedIncomplete ? null : Number(item.unrealizedProfit || 0);
+            const selectedProfit = item.incomplete ? null : Number(item.realizedProfit || 0);
             const bought = Number(item.totalBoughtFiat || 0);
             const basis = mode === "unrealized" ? Number(item.costBasis || 0) : bought;
-            const selectedPercent = basis > 0 ? selectedProfit / basis * 100 : null;
+            const selectedPercent = selectedProfit != null && basis > 0 ? selectedProfit / basis * 100 : null;
 
             return (
               <div key={item.category} className="category-summary-card">
@@ -444,9 +454,10 @@ function CategoryOverview({ summary, mode }) {
                   <span>{item.categoryLabel}</span>
                   <strong>{item.assetCount}</strong>
                 </div>
-                <div className={selectedProfit >= 0 ? "positive category-profit" : "negative category-profit"}>
-                  {eur(selectedProfit)}
+                <div className={selectedProfit == null ? "muted category-profit" : selectedProfit >= 0 ? "positive category-profit" : "negative category-profit"}>
+                  <strong className="category-profit-amount">{eur(selectedProfit)}</strong>
                   {selectedPercent !== null && <small>{percent(selectedPercent)}</small>}
+                  {item.incomplete && <small>Bewertung unvollständig</small>}
                 </div>
                 {mode === "unrealized" ? <>
                   <div className="detail-row"><span>Aktueller Wert</span><strong>{eur(item.currentValue)}</strong></div>

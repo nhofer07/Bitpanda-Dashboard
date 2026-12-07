@@ -12,5 +12,12 @@
     "after": "settings-form",
     "gap": 24,
     "expected": 24
+  },
+  {
+    "container": "settings-view",
+    "before": "settings-form",
+    "after": "table-card settings-key-card chatgpt-card",
+    "gap": 24,
+    "expected": 24
   }
 ]

@@ -1,3 +1,4 @@
+import { portfolioPrompt } from '../../../backend/portfolio-analysis.js';
 import { ANALYSIS_HORIZONS, DEFAULT_ANALYSIS_HORIZON, horizonGuidance, ANALYSIS_OUTPUT_FORMAT } from '../../../backend/analysis-horizons.js';
 import { lazy, Suspense, useEffect, useState } from 'react';
 const ReactMarkdown = lazy(() => import('react-markdown'));
@@ -38,22 +39,22 @@ export function ChatGPTSettings() {
     <p className="source-note">Tokens werden geschützt auf dieser Installation gespeichert, niemals im Browser. Andere Nutzer verbinden ihr eigenes Konto. Für gehostete Anwendungen kann eine gesonderte OpenAI-Freigabe nötig sein.</p>
   </section>;
 }
-export function AIAnalysis({ asset }) {
+export function AIAnalysis({ asset, portfolio }) {
   const [models, setModels] = useState([]), [model, setModel] = useState(''), [effort, setEffort] = useState('default'), [horizon, setHorizon] = useState(DEFAULT_ANALYSIS_HORIZON), [risk, setRisk] = useState('Mittel'), [question, setQuestion] = useState(''), [result, setResult] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [eligible, setEligible] = useState(false);
   useEffect(() => { let active = true; request('status').then(async s => { if (!active) return; setEligible(Boolean(s.eligible)); if (s.eligible) { const data = await request('models'); if (active) { setModels(data.models || []); setModel(data.models?.[0]?.id || ''); } } }).catch(e => { if (active) setError(e.message); }); return () => { active = false; }; }, []);
   async function analyze() {
     setBusy(true); setError(''); setResult(null);
-    try { setResult(await request('analysis', { symbol: asset.symbol, name: asset.name || asset.symbol, category: asset.category || 'other', model, reasoningEffort: effort, horizon, risk, question })); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { setResult(await request('analysis', { ...(portfolio ? { scope: 'portfolio', portfolio } : { symbol: asset.symbol, name: asset.name || asset.symbol, category: asset.category || 'other' }), model, reasoningEffort: effort, horizon, risk, question })); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   async function copy() {
-    const text = `Analysiere ${asset.name || asset.symbol} (${asset.symbol}, ${asset.category || 'Asset'}) auf Deutsch. Trade- / Anlagehorizont: ${horizon}; Risikoneigung: ${risk}. Prüfe aktuelle öffentliche Quellen mit Datum, Chancen, Risiken, Fundamentaldaten und fehlende Informationen. Gib eine bedingte Einschätzung zum Kauf, keine Garantie. ${horizonGuidance(horizon)} ${question}\n${ANALYSIS_OUTPUT_FORMAT}`;
+    const text = portfolio ? portfolioPrompt(portfolio, horizon, risk, question) : `Analysiere ${asset.name || asset.symbol} (${asset.symbol}, ${asset.category || 'Asset'}) auf Deutsch. Trade- / Anlagehorizont: ${horizon}; Risikoneigung: ${risk}. Prüfe aktuelle öffentliche Quellen mit Datum, Chancen, Risiken, Fundamentaldaten und fehlende Informationen. Gib eine bedingte Einschätzung zum Kauf, keine Garantie. ${horizonGuidance(horizon)} ${question}\n${ANALYSIS_OUTPUT_FORMAT}`;
     try { await navigator.clipboard.writeText(text); setError('Anfrage kopiert. In ChatGPT einfügen.'); } catch { setResult({ text, updatedAt: new Date().toISOString(), model: 'Anfrage zum manuellen Kopieren' }); }
   }
-  return <section className="table-card ai-analysis"><div className="section-heading"><h3>KI-Analyse · {asset.name || asset.symbol}</h3><span>ChatGPT</span></div>
-    <p>Ein kurzes Fazit mit den wichtigsten Punkten zu Chance, Risiko, Einstieg und Ausstieg. Bestände und Transaktionen werden nicht übertragen.</p>
+  return <section className="table-card ai-analysis"><div className="section-heading"><h3>KI-Analyse · {portfolio ? 'Mein Portfolio' : asset.name || asset.symbol}</h3><span>ChatGPT</span></div>
+    <p>{portfolio ? "Prüfe Verteilung, größte Positionen und Klumpenrisiken. Übertragen werden Asset-Namen, Kategorien, prozentuale Gewichte und Datenstand – keine absoluten Beträge oder Transaktionen." : "Stelle deine Frage zu diesem Asset. Die Analyse nutzt öffentliche Marktinformationen; deine Bestände werden nicht übertragen."}</p>
     <div className="ai-controls"><label>Trade- / Anlagehorizont<select disabled={busy} value={horizon} onChange={e => { setHorizon(e.target.value); setResult(null); }}>{ANALYSIS_HORIZONS.map(v => <option key={v}>{v}</option>)}</select></label><label>Risikoneigung<select disabled={busy} value={risk} onChange={e => { setRisk(e.target.value); setResult(null); }}>{['Niedrig', 'Mittel', 'Hoch'].map(v => <option key={v}>{v}</option>)}</select></label>{eligible && <label>Modell<select disabled={busy} value={model} onChange={e => { setModel(e.target.value); setEffort('default'); setResult(null); }}>{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}{eligible && <label>Denkstufe<select disabled={busy} value={effort} onChange={e => { setEffort(e.target.value); setResult(null); }}><option value="default">Modellstandard{models.find(m => m.id === model)?.defaultReasoningEffort ? ` (${models.find(m => m.id === model).defaultReasoningEffort})` : ''}</option>{(models.find(m => m.id === model)?.reasoningEfforts || []).map(level => <option key={level} value={level}>{level}</option>)}</select></label>}</div>
     {eligible && <p className="source-note">Höhere Denkstufen können länger dauern und mehr von deinem Abo-Kontingent verbrauchen. Die Auswahl richtet sich nach den Modellangaben von OpenAI.</p>}
-    <label className="settings-field"><span>Deine Frage (optional, keine privaten Finanzdaten eingeben)</span><textarea maxLength={2000} disabled={busy} value={question} onChange={e => { setQuestion(e.target.value); setResult(null); }} placeholder="Was spricht für einen Einstieg in den nächsten Wochen?" /></label>
+    <label className="settings-field"><span>Deine Frage (optional)</span><textarea maxLength={2000} disabled={busy} value={question} onChange={e => { setQuestion(e.target.value); setResult(null); }} placeholder={portfolio ? "Wie gut ist mein Portfolio verteilt? Wo bestehen Klumpenrisiken?" : "Was spricht für einen Einstieg in den nächsten Wochen?"} /></label>
     <div className="settings-actions"><button className="primary-button" disabled={busy || !eligible || !model} onClick={analyze}>{busy ? 'Analysiert …' : 'Mit ChatGPT analysieren'}</button><button className="secondary-button" disabled={busy} onClick={copy}>Analyse für ChatGPT kopieren</button></div>
     {!eligible && <p>Für die direkte Analyse zuerst in den Einstellungen ChatGPT verbinden und die Abo-Nutzung freigeben. Free-Nutzer können die Anfrage kopieren.</p>}
     {error && <p role="status">{error}</p>}

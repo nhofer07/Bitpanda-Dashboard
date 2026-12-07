@@ -1,0 +1,152 @@
+{
+  "date": "2026-11-23",
+  "environment": "Isolierte lokale Demo mit synthetischen Daten; Demodatumswerte auf den heutigen Tag verschoben. Kein echtes Backend und keine Kontoverbindung.",
+  "demo_url": "http://127.0.0.1:5187/",
+  "safety": {
+    "real_trades": 0,
+    "order_endpoint_probe_status": 403,
+    "server_bind": "127.0.0.1",
+    "backend_proxy": false
+  },
+  "validation": {
+    "frontend_unit_tests_passed": 101,
+    "backend_tests_passed": 195,
+    "production_build": "passed",
+    "diff_whitespace_check": "passed",
+    "isolated_demo_smoke_check": "passed",
+    "full_browser_run_before_navigation_simplification": 147,
+    "latest_focused_browser_tests_passed": 56
+  },
+  "pages": [
+    {
+      "id": "home",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-home.png",
+      "mobile_screenshot": "mobile-home.png"
+    },
+    {
+      "id": "assets",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-assets.png",
+      "mobile_screenshot": "mobile-assets.png"
+    },
+    {
+      "id": "fiat",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-fiat.png",
+      "mobile_screenshot": "mobile-fiat.png"
+    },
+    {
+      "id": "account",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-account.png",
+      "mobile_screenshot": "mobile-account.png"
+    },
+    {
+      "id": "calculator",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-calculator.png",
+      "mobile_screenshot": "mobile-calculator.png"
+    },
+    {
+      "id": "profits",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-profits.png",
+      "mobile_screenshot": "mobile-profits.png"
+    },
+    {
+      "id": "overview",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-overview.png",
+      "mobile_screenshot": "mobile-overview.png"
+    },
+    {
+      "id": "calendar",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-calendar.png",
+      "mobile_screenshot": "mobile-calendar.png"
+    },
+    {
+      "id": "fees",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-fees.png",
+      "mobile_screenshot": "mobile-fees.png"
+    },
+    {
+      "id": "tax",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-tax.png",
+      "mobile_screenshot": "mobile-tax.png"
+    },
+    {
+      "id": "market",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-market.png",
+      "mobile_screenshot": "mobile-market.png"
+    },
+    {
+      "id": "ai",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-ai.png",
+      "mobile_screenshot": "mobile-ai.png"
+    },
+    {
+      "id": "bitpanda",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-bitpanda.png",
+      "mobile_screenshot": "mobile-bitpanda.png"
+    },
+    {
+      "id": "fusion",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-fusion.png",
+      "mobile_screenshot": "mobile-fusion.png"
+    },
+    {
+      "id": "settings",
+      "desktop": "passed",
+      "mobile": "passed",
+      "desktop_screenshot": "desktop-settings.png",
+      "mobile_screenshot": "mobile-settings.png"
+    }
+  ],
+  "changes": [
+    "Dauerhaft sichtbare Seitennavigation am Desktop; direkt sichtbare Unterseiten am Handy, die bei Platzmangel umbrechen. Seitensuche und Navigations-Dropdown auf Nutzerwunsch entfernt.",
+    "Auswertungen öffnen die Gewinnansicht. KI-Analyse liegt bei Markt & Handel; Zielrechner liegt bei Portfolio.",
+    "Cockpit priorisiert Verlauf und offene Positionen. Bereichssprünge bewegen den Fokus, ohne die Route zu ändern.",
+    "Gewinnansicht zeigt Realisiert, Unrealisiert und Gesamt gleichzeitig mit aktiver Beschriftung und Erklärung.",
+    "Desktop-Asset-Ergebnisse vergleichen alle drei Werte in einer verkürzten Tabelle. Kosten und Steuern bleiben als Details verfügbar.",
+    "Fehlende offene Bewertungen werden als unbekannt dargestellt, nicht als 0 Euro.",
+    "Kleine Kursunterschiede bleiben im ausgewählten Chartkurs lesbar; die Skala behält ihr Mindestfenster.",
+    "Vorhandene Tests an aktuelle Ansichten und dokumentierte Chartverträge angepasst; Tests für Navigation, ETF-Ergebnisarten und fehlende Bewertungen."
+  ],
+  "comparison_sources": [
+    {
+      "url": "https://helpcentre.trading212.com/hc/en-us/articles/360008581517-What-is-the-portfolio",
+      "principle": "Klarer Unterschied zwischen Investitionen, freiem Guthaben und Kontowert."
+    },
+    {
+      "url": "https://support.kraken.com/articles/kraken-pro-trading-interface-guide",
+      "principle": "Direkt erreichbare Bereiche, kontextbezogene Kennzahlen und getrennte Handelswerkzeuge."
+    }
+  ],
+  "limits": [
+    "Keine echte Order ausgeführt; Ordertests verwenden ausschließlich abgefangene synthetische Antworten.",
+    "Keine Live-Verbindung zu Bitpanda, Finnhub oder ChatGPT validiert.",
+    "Keine Veröffentlichung oder Aktualisierung auf Synology durchgeführt."
+  ]
+}

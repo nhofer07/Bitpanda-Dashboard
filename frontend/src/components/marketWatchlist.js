@@ -11,15 +11,49 @@ export function readMarketWatchlist() {
   }
 }
 
+let pending = Promise.resolve();
+const SYNC_EVENT = "market-watchlist-sync";
+const MIGRATION_KEY = `${MARKET_WATCHLIST_KEY}-server-migrated`;
+
+async function serverWatchlist(method = "GET", body) {
+  const response = await fetch("/api/watchlist", {
+    method, cache: "no-store",
+    ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
+  });
+  if (!response.ok) throw new Error("Watchlist konnte nicht synchronisiert werden.");
+  const items = await response.json();
+  if (!Array.isArray(items)) throw new Error("Ungültige Watchlist-Antwort.");
+  return items;
+}
+function publish(items) {
+  try { localStorage.setItem(MARKET_WATCHLIST_KEY, JSON.stringify(items)); } catch { /* Server remains authoritative. */ }
+  window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: items }));
+}
+function enqueue(operation) {
+  pending = pending.catch(() => {}).then(operation);
+  return pending;
+}
+export function syncMarketWatchlist() {
+  return enqueue(async () => {
+    let migrated = false;
+    try { migrated = localStorage.getItem(MIGRATION_KEY) === "yes"; } catch { /* Fetch server data. */ }
+    const items = migrated ? await serverWatchlist() : await serverWatchlist("PATCH", { add: readMarketWatchlist(), remove: [] });
+    try { localStorage.setItem(MIGRATION_KEY, "yes"); } catch { /* Browser storage unavailable. */ }
+    publish(items);
+  });
+}
 export function writeMarketWatchlist(items) {
-  try {
-    localStorage.setItem(MARKET_WATCHLIST_KEY, JSON.stringify(items));
+  const previous = readMarketWatchlist();
+  const remove = previous.filter(item => !items.some(next => next.symbol === item.symbol)).map(item => item.symbol);
+  const add = items.filter(item => !previous.some(old => old.symbol === item.symbol));
+  // Keep the current UI responsive; writes are serialized and merged on the server.
+  try { localStorage.setItem(MARKET_WATCHLIST_KEY, JSON.stringify(items)); } catch { /* Server save still works. */ }
+  enqueue(async () => {
+    const saved = await serverWatchlist("PATCH", { add, remove });
+    publish(saved);
     notify("Watchlist gespeichert.", "success", "watchlist");
-    return true;
-  } catch {
-    notify("Änderung übernommen, konnte aber nicht im Browser gespeichert werden. Sie bleibt nur für diese Sitzung erhalten.", "warning", "watchlist");
-    return false;
-  }
+  }).catch(() => notify("Watchlist konnte nicht auf dem Server gespeichert werden. Bitte erneut versuchen.", "warning", "watchlist"));
+  return true;
 }
 
 export function addMarketWatchlistItem(items, asset) {

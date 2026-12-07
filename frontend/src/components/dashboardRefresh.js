@@ -23,3 +23,35 @@ export function dashboardFreshness(loadedAt, now, failed = false) {
     ? { stale: true, label: 'Veralteter Datenstand' }
     : { stale: false, label: 'Daten aktuell' };
 }
+
+
+// Spaces can resume rendering without delivering a window focus event. A gap
+// in rendered frames catches that transition without polling in every frame.
+export function watchDashboardResume(resume, {
+  windowObject = window, documentObject = document, now = Date.now,
+  requestFrame = callback => windowObject.requestAnimationFrame(callback),
+  cancelFrame = id => windowObject.cancelAnimationFrame(id)
+} = {}) {
+  let previousFrame = now(), lastResume = -Infinity, frame;
+  const catchUp = (force = false) => {
+    const time = now();
+    if (force !== true && time - lastResume < 1000) return;
+    lastResume = time;
+    resume();
+  };
+  const onVisible = () => { if (documentObject.visibilityState === 'visible') catchUp(true); };
+  const onFrame = () => {
+    const time = now();
+    if (time - previousFrame > 5000) catchUp();
+    previousFrame = time;
+    frame = requestFrame(onFrame);
+  };
+  documentObject.addEventListener('visibilitychange', onVisible);
+  for (const name of ['focus', 'pageshow', 'online']) windowObject.addEventListener(name, catchUp);
+  frame = requestFrame(onFrame);
+  return () => {
+    cancelFrame(frame);
+    documentObject.removeEventListener('visibilitychange', onVisible);
+    for (const name of ['focus', 'pageshow', 'online']) windowObject.removeEventListener(name, catchUp);
+  };
+}

@@ -11,6 +11,16 @@ const PAGE_INFO = {
       ["Aufzeichnung", "Der Portfolio-Kalender nutzt ausschließlich gespeicherte Daten. Fehlende Tage werden nicht geschätzt; unvollständige Tageszeiträume sind gekennzeichnet. Tagesgrenzen richten sich nach Wien."]
     ]
   },
+  bitpanda: {
+    title: "Bitpanda-Handel erklärt",
+    intro: "Hier kaufst und verkaufst du Assets direkt bei Bitpanda und verwaltest Earn.",
+    sections: [
+      ["Asset wählen", "Wähle eine eigene Position oder durchsuche den Bitpanda-Katalog. Der Button „Handeln“ in den Asset-Details übernimmt das ausgewählte Asset direkt."],
+      ["Handel", "Verfügbarkeit, Bestand und Handelsmöglichkeiten stammen aus deinem Bitpanda-Konto. Beachte die Beschriftung des Kauf- oder Verkaufsbuttons und die angezeigten Kosten."],
+      ["Earn", "Für geeignete Kryptowährungen in deinem Portfolio werden die verfügbaren Earn-Möglichkeiten angeboten."],
+      ["Fusion", "Fusion hat weiterhin eine eigene Unterseite mit eigenen Orders und Handelsgebühren."]
+    ]
+  },
   assets: {
     title: "Assets & Charts erklärt",
     intro: "Durchsuche ab zwei Zeichen den Bitpanda-Katalog nach Name, Symbol oder ISIN – unabhängig von deinem Portfolio.",
@@ -18,6 +28,7 @@ const PAGE_INFO = {
       ["Allgemeine Suche", "Aktien, ETFs und Kryptowährungen können auch ohne eigene Position ausgewählt werden. Der Anlageklassenfilter grenzt die Ergebnisse ein."],
       ["EUR-Chart", "Wähle einen Suchtreffer oder ein Portfolio-Asset. Der Chart erscheint direkt auf dieser Seite mit Zeiträumen von einem Tag bis zur verfügbaren Gesamthistorie."],
       ["Positionsdetails", "Bestand, Gewinn/Verlust und Trade-Historie erscheinen bei eigenen Positionen direkt unter dem Chart. Details-Links aus Cockpit und Gewinnen öffnen dasselbe Asset auf dieser Seite."],
+      ["Handeln", "Über „Handeln“ wechselst du mit dem ausgewählten Asset zu Markt & Handel → Bitpanda. Kauf, Verkauf und Earn liegen dort."],
       ["Datenabdeckung", "Die Suche umfasst verfügbare Bitpanda-Assets nach Name und Symbol. Historische Charts hängen von der jeweiligen Kursdatenquelle ab; fehlende Verläufe werden gekennzeichnet."]
     ]
   },
@@ -39,6 +50,7 @@ const PAGE_INFO = {
     title: "Gewinne & Verluste erklärt",
     intro: "Diese Ansicht rekonstruiert Käufe und Verkäufe nach Durchschnittskosten-Methode und zeigt die Ergebnisse je Asset und Anlageklasse.",
     sections: [
+      ["Ergebnisart", "Realisiert zeigt abgeschlossene Verkäufe nach Gebühren und gebuchter Steuer. Unrealisiert zeigt die Kursgewinne und -verluste offener Positionen und verändert sich auch ohne Verkauf. Gesamt addiert beide Ergebnisse, ohne Dividenden und sonstige Erträge. Die aktive Auswahl ist über den Auswertungen ausdrücklich beschriftet."],
       ["Brutto G/V", "Verkaufserlös vor Trading-Gebühren minus die anteilige Kostenbasis der verkauften Menge."],
       ["Netto G/V", "Brutto G/V nach Kauf- und Verkaufsgebühren sowie gebuchter KESt nach Erstattungen. Allgemeine Steuerkorrekturen werden im Gesamtergebnis berücksichtigt."],
       ["Trading-Gebühren", "Verwendet die ausdrücklich ausgewiesenen Bitpanda-Gebühren, einschließlich verschachtelter Gebührenfelder. Fehlende Gebühren werden aus den vorhandenen Handelsbeträgen abgeleitet."],
@@ -110,7 +122,7 @@ const PAGE_INFO = {
     title: "Marktanalyse erklärt",
     intro: "Die Marktanalyse verbindet deine Watchlist mit aktuellen Kursen, News und einer vorsichtigen datenbasierten Einordnung.",
     sections: [
-      ["Watchlist", "Aktuelle offene Portfolio-Positionen erscheinen automatisch. Zusätzliche Symbole kannst du lokal im Browser speichern."],
+      ["Watchlist", "Aktuelle offene Portfolio-Positionen erscheinen automatisch. Zusätzliche Symbole werden auf dem Dashboard-Server gespeichert und über alle Zugriffsadressen synchronisiert."],
       ["Kurse", "Portfolio-Assets nutzen aktuelle Bitpanda-Kurse in EUR. Andere Watchlist-Kurse werden bei Bedarf nach EUR umgerechnet."],
       ["News-Badges", "Positiv, negativ und neutral sind automatische Einordnungen der Überschrift. Sie sind keine garantierte Kursprognose."],
       ["Regelbasierte Tendenz", "Nutzt feste Regeln aus Tagesbewegung, 20-Tage-Trend, Volatilität und verfügbaren Nachrichten. Es ist kein generatives KI-Modell angebunden; die Szenarien sind keine Anlageempfehlung."],

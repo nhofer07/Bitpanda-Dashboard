@@ -1,6 +1,8 @@
+import { useState } from "react";
 import AdaptiveTable from "./AdaptiveTable.jsx";
 import {
   amount,
+  getDirection,
   cashflowClass,
   cashflowLabel,
   fee,
@@ -13,11 +15,12 @@ import {
 import { CASHFLOW_OPTIONS } from "./cashflowOverrides.js";
 
 export default function TransactionsTable({ transactions, overrides = {}, onChangeClassification }) {
+  const [visibleCount, setVisibleCount] = useState(20);
   return (
     <div className="table-card cashflow-table-card">
       <div className="mobile-transaction-list">
-        {transactions.map(transaction => <article className="mobile-transaction-card" key={transaction.id}>
-          <header><span>{cashflowLabel(transaction, overrides)}</span><strong className={transaction.attributes?.in_or_out === "incoming" ? "positive" : "negative"}>{formatCurrency(amount(transaction))}</strong></header>
+        {transactions.slice(0, visibleCount).map(transaction => <article className="mobile-transaction-card" key={transaction.id}>
+          <header><span>{cashflowLabel(transaction, overrides)}</span><TransactionAmount transaction={transaction} /></header>
           <p>{formatDate(transaction)} · {paymentMethod(transaction)}</p>
           {isSavingsTransaction(transaction) && <div className="transaction-details"><span className="pill pill-positive savings-badge">Sparplan</span></div>}
           <details><summary>Details & Zuordnung</summary>
@@ -25,15 +28,14 @@ export default function TransactionsTable({ transactions, overrides = {}, onChan
             <label>Zuordnung<select value={cashflowClass(transaction, overrides)} onChange={event => onChangeClassification?.(transaction.id, event.target.value)}>{CASHFLOW_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           </details>
         </article>)}
+        {visibleCount < transactions.length && <button className="secondary-button" onClick={() => setVisibleCount(count => count + 20)}>Weitere Buchungen anzeigen ({transactions.length - visibleCount})</button>}
       </div>
-      <AdaptiveTable className="clean-table">
+      <AdaptiveTable className="clean-table" entryLabel="Buchungen">
         <thead>
           <tr>
             <th>Datum</th>
             <th>Kategorie</th>
-            <th>Einzahlung</th>
-            <th>Rückerstattung</th>
-            <th>Auszahlung</th>
+            <th>Betrag</th>
             <th>Gebühr</th>
             <th>Status</th>
             <th>Richtung</th>
@@ -57,18 +59,10 @@ export default function TransactionsTable({ transactions, overrides = {}, onChan
                     {cashflowLabel(transaction, overrides)}
                   </span>
                 </td>
-                <td className="positive strong">
-                  {classification === "deposit" ? formatCurrency(amount(transaction)) : "-"}
-                </td>
-                <td className="positive strong">
-                  {classification === "refund" ? formatCurrency(amount(transaction)) : "-"}
-                </td>
-                <td className="negative strong">
-                  {["expense", "withdrawal"].includes(classification) ? formatCurrency(amount(transaction)) : "-"}
-                </td>
+                <td className="transaction-amount"><TransactionAmount transaction={transaction} /></td>
                 <td>{formatCurrency(fee(transaction))}</td>
                 <td>{attributes.status || "-"}</td>
-                <td>{attributes.in_or_out || "-"}</td>
+                <td>{getDirection(transaction) === "incoming" ? "Eingang" : getDirection(transaction) === "outgoing" ? "Ausgang" : "–"}</td>
                 <td>
                   <div className="transaction-details">
                     <span className="transaction-payment-method">{paymentMethod(transaction)}</span>
@@ -99,4 +93,10 @@ export default function TransactionsTable({ transactions, overrides = {}, onChan
       </AdaptiveTable>
     </div>
   );
+}
+
+function TransactionAmount({ transaction }) {
+  const value = amount(transaction), direction = getDirection(transaction);
+  const positive = value > 0 && direction === "incoming", negative = value > 0 && direction === "outgoing";
+  return <strong className={positive ? "positive" : negative ? "negative" : "muted"}>{positive ? "+" : negative ? "−" : ""}{formatCurrency(value)}</strong>;
 }

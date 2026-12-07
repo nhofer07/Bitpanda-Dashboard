@@ -16,13 +16,13 @@
   {
     "container": "fees-view",
     "before": "section-shortcuts",
-    "after": "table-card account-costs-panel",
+    "after": "mobile-disclosure ",
     "gap": 20,
     "expected": 20
   },
   {
     "container": "fees-view",
-    "before": "table-card account-costs-panel",
+    "before": "mobile-disclosure ",
     "after": "table-card",
     "gap": 20,
     "expected": 20

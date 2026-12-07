@@ -1,5 +1,6 @@
 export function getProfitValue(asset, mode) {
   const realized = Number(asset.netRealizedProfit ?? asset.realizedProfit ?? 0);
+  if (asset.unrealizedProfit === null && mode !== 'realized') return null;
   const unrealized = Number(asset.unrealizedProfit ?? 0);
   return mode === 'unrealized' ? unrealized : mode === 'combined' ? realized + unrealized : realized;
 }

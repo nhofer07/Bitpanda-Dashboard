@@ -43,7 +43,7 @@ async function loadOriginalChart({ symbol, name = '', category, range, fetchImpl
     const value = row.attributes;
     const stamp = Date.parse(value?.time?.date_iso8601);
     const close = Number(value?.close);
-    return Number.isFinite(stamp) && Number.isFinite(close) && close > 0 ? [{ date: new Date(stamp).toISOString(), close }] : [];
+    return Number.isFinite(stamp) && Number.isFinite(close) && close > 0 ? [{ date: new Date(stamp).toISOString(), close, ...(Number(value.open) > 0 ? { open: Number(value.open) } : {}) }] : [];
   }).sort((a, b) => a.date.localeCompare(b.date));
   history = [...new Map(history.map(point => [point.date, point])).values()];
   if (range === '6mo' && history.length) {
@@ -51,5 +51,10 @@ async function loadOriginalChart({ symbol, name = '', category, range, fetchImpl
     history = history.filter(point => Date.parse(point.date) >= cutoff);
   }
   if (history.length < 2) throw new Error('Bitpanda liefert für diesen Zeitraum keine ausreichende Kurshistorie.');
+  // The first close is already the end of the opening candle. Include its
+  // actual opening price so the day change also includes that first move.
+  if (range === '1d' && history[0].open > 0) {
+    history.unshift({ date: history[0].date, close: history[0].open });
+  }
   return { symbol, range, history, currency: 'EUR', sourceCurrency: 'EUR', source: 'Bitpanda · Original-Kursdaten', interval: ['1d', '1w'].includes(range) ? 'intraday' : '1d', unit: category === 'metal' ? 'g' : undefined, note: 'Kursanzeige und tatsächlicher Ausführungspreis können durch Spread und Gebühren abweichen.' };
 }

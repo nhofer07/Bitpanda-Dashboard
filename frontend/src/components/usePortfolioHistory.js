@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
-export const API_PORTFOLIO_RANGES = [['1d', '1 Tag'], ['1w', '1 Woche'], ['1m', '1 Monat'], ['6m', '6 Monate'], ['1y', '1 Jahr']];
-const timeframes = { '1d': 'DAY', '1w': 'WEEK', '1m': 'MONTH', '6m': 'SIX_MONTH', '1y': 'YEAR' };
+export const API_PORTFOLIO_RANGES = [['1d', 'Heute'], ['1w', '1 Woche'], ['1m', '1 Monat'], ['6m', '6 Monate'], ['1y', '1 Jahr'], ['total', 'Gesamt']];
+const timeframes = { '1d': 'DAY', '1w': 'WEEK', '1m': 'MONTH', '6m': 'SIX_MONTH', '1y': 'YEAR', total: 'YEAR' };
 
 export function usePortfolioHistory(range, refreshKey, initialHistory) {
   const [state, setState] = useState({});

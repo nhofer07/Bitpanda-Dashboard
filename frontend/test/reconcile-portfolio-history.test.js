@@ -1,10 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcilePortfolioHistory, comparePortfolioHistory, preferFinerPortfolioHistory } from '../src/components/reconcilePortfolioHistory.js';
+import { reconcilePortfolioHistory, comparePortfolioHistory, preferFinerPortfolioHistory, extendPortfolioHistory } from '../src/components/reconcilePortfolioHistory.js';
 const start = Date.parse('2026-10-21T00:00:00Z'), hour = 3600_000;
 const points = [3309.36, 3521.21, 3319.81, 3304.28].map((value, i) => ({time: start + i * 6 * hour, value}));
 const local = [{time: start + 12 * hour - 60_000, value: 3315}, {time: start + 12 * hour + 60_000, value: 3316}];
 const end = new Date(start + 24 * hour).toISOString();
+test('corrects a deposit bucket only when independent post-deposit readings confirm its close', () => {
+  const weekly = [1000, 1000, 1200, 1200].map((value, i) => ({ time: start + i * hour, value }));
+  const deposit = [{ time: start + 1.5 * hour, signedAmount: 200 }];
+  const readings = [
+    { time: start + 2 * hour - 60_000, value: 1200 },
+    { time: start + 2 * hour + 60_000, value: 1200 }
+  ];
+  const coverage = new Date(start + 4 * hour).toISOString();
+  const result = reconcilePortfolioHistory(weekly, readings, deposit, coverage);
+  assert.equal(result.corrections.length, 1);
+  assert.equal(result.points[1].value, 1200);
+  assert.equal(weekly[1].value, 1000);
+  assert.equal(reconcilePortfolioHistory(weekly, readings.slice(1), deposit, coverage).corrections.length, 0);
+  assert.equal(reconcilePortfolioHistory(weekly, readings, [{ ...deposit[0], time: start + 2 * hour }], coverage).corrections.length, 0);
+});
 test('corrects an isolated API spike against independent bucket-close readings, preserving originals', () => {
   const original = structuredClone(points);
   const result = reconcilePortfolioHistory(points, local, [], end);
@@ -50,4 +65,16 @@ test('year chart uses finer observations at identical completed closes without c
  assert.equal(r.points[0].value,3360);assert.equal(r.points[0].time,start);assert.equal(r.points[1].value,3405);assert.equal(coarse[0].value,4700);assert.equal(r.references.length,2);
  const pending=preferFinerPortfolioHistory(coarse,fine,new Date(start+hour).toISOString());assert.equal(pending.references.length,0);
  assert.deepEqual(preferFinerPortfolioHistory(coarse,coarse,end).points,coarse);
+});
+
+test('total retains older saved observations without replacing or relabelling API buckets', () => {
+ const official = [{time:start,value:100}, {time:start+hour,value:110}];
+ const saved = [{time:start-10*hour,value:80}, {time:start,value:99}, {time:start+2*hour,value:120}];
+ const total = extendPortfolioHistory(official,saved);
+ assert.equal(total[0].time,start-10*hour);
+ assert.equal(total[0].savedObservation,true);
+ assert.deepEqual(total.slice(1),official);
+ assert.equal(official.length,2);
+ assert.deepEqual(extendPortfolioHistory(official,[]),official);
+ assert.deepEqual(extendPortfolioHistory([],saved),[]);
 });

@@ -17,7 +17,7 @@ test('widget response keeps chart baseline and cashflows but excludes full portf
 test('widget uses saved calendar-day readings even when API offers a rolling 24-hour return', () => {
  const now=Date.parse('2026-10-28T12:20:00Z');
  const snapshots=[{createdAt:'2026-10-27T22:59:00Z',totalValue:1000},{createdAt:'2026-10-28T10:00:00Z',totalValue:1100}];
- const data={loadedAt:new Date(now).toISOString(),portfolio:{totalValue:1120},snapshots,transactions:[{id:'in',attributes:{type:'deposit',in_or_out:'incoming',amount:'100',created_at:'2026-10-28T09:00:00Z'}}],portfolioApiHistory:{available:true,timeframe:'DAY',reportedReturnPercent:99,snapshots:[{createdAt:'2026-10-27T12:20:00Z',totalValue:500},{createdAt:'2026-10-28T12:10:00Z',totalValue:1110}]}};
+ const data={loadedAt:new Date(now).toISOString(),portfolio:{totalValue:1120},snapshots,transactions:[{id:'in',attributes:{type:'deposit',in_or_out:'incoming',amount:'100',created_at:'2026-10-28T09:00:00Z'}}],portfolioApiHistory:{available:true,timeframe:'DAY',reportedReturnPercent:99,snapshots:[{createdAt:'2026-10-27T12:20:00Z',totalValue:500},{createdAt:'2026-10-27T23:00:00Z',totalValue:1050},{createdAt:'2026-10-28T12:10:00Z',totalValue:1110}]}};
  const value=compactWidgetData(data,{},now);
  assert.deepEqual(value.snapshots,snapshots);
  assert.equal(value.chart.periodLabel,'Heute');
@@ -59,4 +59,53 @@ test('a missing prior day is labelled as a partial recording, not a full day', (
  assert.equal(chart.completeDay,false);
  assert.equal(chart.change,50);
  assert.equal(chart.points[0].time,Date.parse('2026-10-28T10:00:00Z')/1000);
+});
+
+test('widget combines daily API opening with current account valuation', () => {
+ const now=Date.parse('2026-10-27T23:20:00Z');
+ const data={loadedAt:new Date(now).toISOString(),portfolio:{totalValue:1120},snapshots:[{createdAt:'2026-10-27T22:59:00Z',totalValue:1000}],transactions:[],portfolioApiHistory:{available:true,loadedAt:new Date(now).toISOString(),reportedReturnPercent:22,snapshots:[{createdAt:'2026-10-27T22:50:00Z',totalValue:900},{createdAt:'2026-10-27T23:00:00Z',totalValue:1050},{createdAt:'2026-10-27T23:10:00Z',totalValue:1110}]}};
+ const result=compactWidgetData(data,{},now);
+ assert.equal(result.dashboardChart.points[0].value,900);
+ assert.equal(result.dashboardChart.points.at(-1).value,1120);
+ assert.equal(result.dashboardChart.percent,220/900*100);
+ assert.equal(result.dashboardChart.change,220);
+ assert.equal(result.dashboardChart.periodLabel,'Heute');
+ assert.equal(result.dashboardChart.calculationVersion,2);
+ assert.equal(result.chart.periodLabel,'Heute');
+ assert.equal(result.chart.change,120);
+ assert.equal(compactWidgetData({...data,portfolioApiHistory:{available:false}},{},now).dashboardChart,null);
+});
+
+
+test('widget curve excludes outgoing cashflows while retaining the current balance', () => {
+ const now = Date.parse('2026-11-02T12:00:00Z');
+ const midnight = Date.parse('2026-11-01T23:00:00Z');
+ const data = { dailyOpenings: { '2026-11-02': { time: midnight, value: 3161.06, partial: false } },
+   loadedAt: new Date(now).toISOString(), portfolio: { totalValue: 3160 }, snapshots: [],
+   transactions: [{ id: 'out', attributes: { type: 'withdrawal', in_or_out: 'outgoing', amount: '8.06', created_at: '2026-11-02T10:00:00Z' } }] };
+ const result = compactWidgetData(data, {}, now);
+ for (const chart of [result.chart, result.dashboardChart]) {
+   assert.equal(chart.points[0].value, 3153);
+   assert.equal(chart.points.at(-1).value, 3160);
+   assert.ok(Math.abs(chart.change - 7) < 1e-9);
+ }
+});
+
+test('both widget curves remove deposit jumps and show only market gains', () => {
+ const now = Date.parse('2026-11-02T12:00:00Z');
+ const midnight = Date.parse('2026-11-01T23:00:00Z');
+ const data = { dailyOpenings: { '2026-11-02': { time: midnight, value: 1000, partial: false } },
+   loadedAt: new Date(now).toISOString(), portfolio: { totalValue: 1120 },
+   snapshots: [{ createdAt: new Date(midnight).toISOString(), totalValue: 1000 },
+     { createdAt: '2026-11-02T09:00:00Z', totalValue: 1010 },
+     { createdAt: '2026-11-02T10:00:00Z', totalValue: 1110 }],
+   transactions: [{ id: 'in', attributes: { type: 'deposit', in_or_out: 'incoming', amount: '100', created_at: '2026-11-02T10:00:00Z' } }] };
+ const result = compactWidgetData(data, {}, now);
+ for (const chart of [result.chart, result.dashboardChart]) {
+   assert.deepEqual(chart.points.map(p => p.value), [1100, 1110, 1110, 1120]);
+   assert.equal(chart.change, 20);
+   assert.equal(chart.percent, 2);
+   assert.equal(chart.points.at(-1).value - chart.points[0].value, chart.change);
+ }
+ assert.equal(result.portfolio.totalValue, 1120);
 });

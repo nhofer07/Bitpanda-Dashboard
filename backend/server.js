@@ -1,3 +1,10 @@
+import { createNotifications } from "./notifications.js";
+import { openCredentialStore } from "./credential-store.js";
+import { mergeSavingsCashflows } from './savings-cashflows.js';
+import { portfolioPrompt } from './portfolio-analysis.js';
+import { archivePortfolioHistory, readPortfolioHistoryArchive } from './portfolio-history-archive.js';
+import { createWatchlistStore } from "./watchlist-store.js";
+import { recordDailyOpening, dayStart } from './daily-opening-store.js';
 import { auditHistoricalPortfolio } from "./historical-portfolio-audit.js";
 import { buildChartCashflows } from "./chart-cashflows.js";
 import { createChartDrawingStore } from "./chart-drawing-store.js";
@@ -39,8 +46,8 @@ import { promisify } from "node:util";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.DASHBOARD_DATA_DIR || path.join(os.homedir(), ".bitpanda-dashboard");
 await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
-const CREDENTIALS_FILE = path.join(DATA_DIR, "credentials.json");
-const PERSIST_CREDENTIALS = process.env.CREDENTIALS_STORAGE !== "memory";
+// Preserve the stable account directory used by older Synology installs.
+const STABLE_ACCOUNT_DIR = ["memory", "encrypted"].includes(process.env.CREDENTIALS_STORAGE);
 const AUTH_REQUIRED = process.env.DASHBOARD_AUTH === "required";
 const AUTH_FILE = path.join(DATA_DIR, "auth.json");
 const scryptAsync = promisify(scrypt);
@@ -54,14 +61,12 @@ const authSessions = await openAuthSessions({
 });
 const loginAttempts = new Map();
 let creatingAuth = false;
-let credentials = {};
-if (PERSIST_CREDENTIALS) {
-  try { credentials = JSON.parse(await fs.readFile(CREDENTIALS_FILE, "utf8")); }
-  catch (error) { if (error.code !== "ENOENT") throw error; }
-}
+const credentialStore = await openCredentialStore(DATA_DIR);
+let credentials = credentialStore.credentials;
+let credentialsMigrationNeeded = !credentialStore.exists;
 // Move legacy secrets out of the distributable project, without logging values.
 const legacyFile = path.join(__dirname, ".env");
-if (PERSIST_CREDENTIALS) {
+{
   try {
     const legacyText = await fs.readFile(legacyFile, "utf8");
     const legacy = dotenv.parse(legacyText);
@@ -69,8 +74,8 @@ if (PERSIST_CREDENTIALS) {
       credentials.bitpanda ||= legacy.BITPANDA_API_KEY?.trim() || "";
       credentials.finnhub ||= legacy.FINNHUB_API_KEY?.trim() || "";
       credentials.fusion ||= legacy.FUSION_API_KEY?.trim() || "";
-      await fs.writeFile(CREDENTIALS_FILE, JSON.stringify(credentials), { mode: 0o600 });
-      await fs.chmod(CREDENTIALS_FILE, 0o600);
+      await credentialStore.write(credentials);
+      credentialsMigrationNeeded = false;
       await fs.writeFile(legacyFile, legacyText.replace(/^\s*(?:export\s+)?(?:BITPANDA_API_KEY|FINNHUB_API_KEY|FUSION_API_KEY)\s*=.*(?:\r?\n|$)/gm, ""));
     }
   } catch (error) { if (error.code !== "ENOENT") throw error; }
@@ -79,10 +84,8 @@ let apiKey = credentials.bitpanda || "";
 let finnhubApiKey = credentials.finnhub || "";
 let fusionApiKey = credentials.fusion || "";
 function accountDir() {
-  // Synology runs one isolated container per person and deliberately keeps the
-  // API key only in browser/container memory. A key-derived directory would
-  // therefore change after every key rotation and make the chart look reset.
-  if (!PERSIST_CREDENTIALS) return path.join(DATA_DIR, "account");
+  // Keep existing Synology history in its stable per-person directory.
+  if (STABLE_ACCOUNT_DIR) return path.join(DATA_DIR, "account");
   return path.join(DATA_DIR, "accounts", createHash("sha256").update(apiKey || "unconfigured").digest("hex"));
 }
 await fs.mkdir(accountDir(), { recursive: true, mode: 0o700 });
@@ -92,7 +95,7 @@ async function exists(file) {
 }
 
 async function migrateSynologyKeyedHistory() {
-  if (PERSIST_CREDENTIALS) return;
+  if (!STABLE_ACCOUNT_DIR) return;
   const stableDir = accountDir();
   const stableCache = path.join(stableDir, ".cache", "dashboard-data.json");
   if (await exists(stableCache)) return;
@@ -262,7 +265,7 @@ const TICKER_URL = "https://developer.bitpanda.com/v1/ticker";
 const PRICE_CACHE_MS = 60 * 1000;
 const DASHBOARD_CACHE_MS = 5 * 60 * 1000;
 const BACKGROUND_REFRESH_MS = 60 * 1000;
-const DASHBOARD_CALCULATION_VERSION = 22;
+const DASHBOARD_CALCULATION_VERSION = 24;
 const SNAPSHOT_MIN_INTERVAL_MS = 55 * 1000;
 const DEFAULT_TRADE_FEE_EUR = 1;
 const FIXED_TRADE_FEE_START_UNIX = Date.parse("2026-01-29T00:00:00+01:00") / 1000;
@@ -297,7 +300,7 @@ app.get("/dashboard-events", (req, res) => {
   const revision = settingsRevision;
   dashboardEvents.attach(req, res, () => revision === settingsRevision && authenticated(req));
 });
-function settingsStatus() { return { bitpandaConfigured: Boolean(apiKey), finnhubConfigured: Boolean(finnhubApiKey), fusionConfigured: Boolean(fusionApiKey), credentialsStorage: PERSIST_CREDENTIALS ? "disk" : "memory", authRequired: AUTH_REQUIRED }; }
+function settingsStatus() { return { bitpandaConfigured: Boolean(apiKey), finnhubConfigured: Boolean(finnhubApiKey), fusionConfigured: Boolean(fusionApiKey), credentialsStorage: "encrypted", credentialsMigrationNeeded, authRequired: AUTH_REQUIRED }; }
 app.get("/settings", (req, res) => res.json(settingsStatus()));
 app.put("/settings", async (req, res) => {
   if (!req.is("application/json")) return res.sendStatus(415);
@@ -308,10 +311,8 @@ app.put("/settings", async (req, res) => {
   savingSettings = true;
   try {
     const next = { bitpanda: req.body.bitpanda === undefined ? apiKey : req.body.bitpanda.trim(), finnhub: req.body.finnhub === undefined ? finnhubApiKey : req.body.finnhub.trim(), fusion: req.body.fusion === undefined ? fusionApiKey : req.body.fusion.trim() };
-    if (PERSIST_CREDENTIALS) {
-      await fs.writeFile(`${CREDENTIALS_FILE}.tmp`, JSON.stringify(next), { mode: 0o600 });
-      await fs.rename(`${CREDENTIALS_FILE}.tmp`, CREDENTIALS_FILE);
-    }
+    await credentialStore.write(next);
+    credentialsMigrationNeeded = false;
     apiKey = next.bitpanda; finnhubApiKey = next.finnhub; fusionApiKey = next.fusion;
     settingsRevision += 1;
     accountAssetCatalog.clear();
@@ -329,6 +330,29 @@ app.put("/settings", async (req, res) => {
   } catch { res.status(500).json({ error: "Die Zugangsdaten konnten nicht gespeichert werden." }); }
   finally { savingSettings = false; }
 });
+const notifications = createNotifications();
+app.get("/notifications", async (req, res) => {
+  try { res.json(await notifications.get(accountDir())); }
+  catch { res.status(500).json({ error: "Benachrichtigungen konnten nicht geladen werden." }); }
+});
+app.post("/notifications", async (req, res) => {
+  try { res.json(await notifications.update(accountDir(), req.body)); }
+  catch (error) { res.status(400).json({ error: error.message }); }
+});
+app.post("/notifications/test", async (req, res) => {
+  try { res.json(await notifications.test(accountDir(), req.body?.endpoint, req.body?.subject)); }
+  catch (error) { res.status(400).json({ error: error.message || "Push-Test fehlgeschlagen." }); }
+});
+const watchlists = createWatchlistStore();
+app.get("/watchlist", async (req, res) => {
+  try { res.json(await watchlists.read(path.join(accountDir(), "watchlist.json"))); }
+  catch { res.status(500).json({ error: "Watchlist konnte nicht geladen werden." }); }
+});
+app.patch("/watchlist", async (req, res) => {
+  try { res.json(await watchlists.update(path.join(accountDir(), "watchlist.json"), req.body)); }
+  catch { res.status(400).json({ error: "Watchlist konnte nicht gespeichert werden." }); }
+});
+
 const chartDrawings = createChartDrawingStore(path.join(DATA_DIR, "fusion-chart-drawings"));
 app.get("/chart-drawings/:pair", async (req, res) => {
   try { res.json(await chartDrawings.read(req.params.pair)); }
@@ -348,6 +372,11 @@ app.post("/chatgpt/disconnect", aiRoute(async (req, res) => res.json(await chatg
 app.get("/chatgpt/models", aiRoute(async (req, res) => res.json({ models: await chatgpt.models() })));
 app.post("/chatgpt/analysis", aiRoute(async (req, res) => {
   const { symbol, category, name, horizon, risk, question = "", model, reasoningEffort = "default" } = req.body || {};
+  if (req.body?.scope === "portfolio") {
+    if (!ANALYSIS_HORIZONS.includes(horizon) || !["Niedrig", "Mittel", "Hoch"].includes(risk) || typeof question !== "string" || question.length > 2000) return res.status(400).json({ error: "Bitte gültige Analysevorgaben auswählen." });
+    if (!chatgpt.status().eligible) return res.status(403).json({ error: "Bitte zuerst in den Einstellungen ein berechtigtes ChatGPT-Konto verbinden." });
+    return res.json(await chatgpt.analyze(model, portfolioPrompt(req.body.portfolio, horizon, risk, question), reasoningEffort));
+  }
   if (typeof symbol !== "string" || symbol.length > 60 || !symbol.trim() || typeof name !== "string" || name.length > 160 || !["stock", "etf", "crypto", "metal", "other"].includes(category) || !ANALYSIS_HORIZONS.includes(horizon) || !["Niedrig", "Mittel", "Hoch"].includes(risk) || typeof question !== "string" || question.length > 2000) return res.status(400).json({ error: "Bitte gültige Analysevorgaben auswählen." });
   if (!chatgpt.status().eligible) return res.status(403).json({ error: "Bitte zuerst in den Einstellungen ein berechtigtes ChatGPT-Konto verbinden." });
   const historyRange = horizon === "Wenige Tage" ? "1w" : ["1–2 Wochen", "2–4 Wochen"].includes(horizon) ? "1mo" : ["1–3 Monate", "3–6 Monate"].includes(horizon) ? "6mo" : "1y";
@@ -1241,26 +1270,32 @@ function ensurePortfolioReturnFields(dashboardData) {
 
 const portfolioHistoryLoader = createPortfolioHistoryLoader(async timeframe => {
   const revision = settingsRevision;
+  const archiveFile = path.join(accountDir(), "portfolio-history-archive.json");
   const eurCurrencyId = await getPublicEurCurrencyId();
   if (revision !== settingsRevision) throw new Error("Konto wurde während des Abrufs geändert.");
   const payload = await publicApiRequest("/portfolio-history", { params: { timeframe, equivalent_currency_id: eurCurrencyId }, timeoutMs: 15_000 });
   if (revision !== settingsRevision) throw new Error("Konto wurde während des Abrufs geändert.");
-  return normalizePortfolioHistory(payload, { timeframe, eurCurrencyId });
+  const history = normalizePortfolioHistory(payload, { timeframe, eurCurrencyId });
+  if (timeframe === "YEAR") await archivePortfolioHistory(archiveFile, history);
+  if (revision !== settingsRevision) throw new Error("Konto wurde während des Abrufs geändert.");
+  return history;
 });
 
 const portfolioAuditJobs = new Map(), historicalPriceCache = new Map();
 app.get("/portfolio-history-audit", async (req, res) => {
-  const timeframe = { "1y": "YEAR", "6m": "SIX_MONTH" }[req.query.range];
+  const timeframe = { "1y": "YEAR", "total": "YEAR", "6m": "SIX_MONTH" }[req.query.range];
   if (!timeframe) return res.status(400).json({ error: "Dieser Zeitraum unterstützt keinen historischen Tagesabgleich." });
   try {
     const revision = settingsRevision;
-    const [history, cache, overrides] = await Promise.all([portfolioHistoryLoader.load(timeframe), readDashboardCache(DASHBOARD_CACHE_FILE), readJsonFile(CASHFLOW_OVERRIDES_FILE, {})]);
+    const [loadedHistory, cache, overrides, reference] = await Promise.all([portfolioHistoryLoader.load(timeframe), readDashboardCache(DASHBOARD_CACHE_FILE), readJsonFile(CASHFLOW_OVERRIDES_FILE, {}), timeframe === "YEAR" ? portfolioHistoryLoader.load("SIX_MONTH").catch(() => null) : null]);
     if (revision !== settingsRevision) return res.status(409).json({ error: "Konto wurde während des Abrufs geändert." });
-    const key = createHash("sha256").update(JSON.stringify([revision, history.snapshots, cache?.accountInsights?.coverage, cache?.accountInsights?.ledger?.length, overrides])).digest("hex");
+    const history = req.query.range === "total" ? (await readPortfolioHistoryArchive(path.join(accountDir(), "portfolio-history-archive.json")) || loadedHistory) : loadedHistory;
+    if (revision !== settingsRevision) return res.status(409).json({ error: "Konto wurde während des Abrufs geändert." });
+    const key = createHash("sha256").update(JSON.stringify([revision, history.snapshots, reference?.snapshots, cache?.loadedAt, cache?.accountInsights?.ledger, overrides])).digest("hex");
     if (!portfolioAuditJobs.has(key)) {
       if (portfolioAuditJobs.size > 20) portfolioAuditJobs.clear();
       const job = { result: { pending: true, checks: [] } }; portfolioAuditJobs.set(key, job);
-      void auditHistoricalPortfolio({ snapshots: history.snapshots, ledger: cache?.accountInsights?.ledger || [], assets: cache?.profitLoss?.assets || [], loadedAt: cache?.loadedAt, cashflows: buildChartCashflows(cache?.transactions || [], overrides?.overrides || overrides), loadPrices: async options => {
+      void auditHistoricalPortfolio({ checkAll: true, referenceSnapshots: reference?.snapshots || [], snapshots: history.snapshots, ledger: cache?.accountInsights?.ledger || [], assets: cache?.profitLoss?.assets || [], loadedAt: cache?.loadedAt, cashflows: buildChartCashflows(cache?.transactions || [], overrides?.overrides || overrides), loadPrices: async options => {
         const priceKey = JSON.stringify(options), cached = historicalPriceCache.get(priceKey);
         if (cached && Date.now() - cached.time < 3600000) return cached.value;
         const value = await loadBitpandaChart(options); historicalPriceCache.set(priceKey, { time: Date.now(), value }); return value;
@@ -1271,15 +1306,26 @@ app.get("/portfolio-history-audit", async (req, res) => {
 });
 
 app.get("/portfolio-history", async (req, res) => {
-  const range = req.query.range ?? "1d";
+  const range = req.query.range === "total" ? "1y" : req.query.range ?? "1d";
+  const archiveFile = path.join(accountDir(), "portfolio-history-archive.json");
   const timeframe = typeof range === "string" && Object.hasOwn(PORTFOLIO_TIMEFRAMES, range) ? PORTFOLIO_TIMEFRAMES[range] : null;
   if (!timeframe) return res.status(400).json({ error: "Ungültiger Portfolio-Zeitraum." });
   const revision = settingsRevision;
   try {
     const result = await portfolioHistoryLoader.load(timeframe, { refresh: req.query.refresh === "1" });
     if (revision !== settingsRevision) return res.status(409).json({ error: "Konto wurde während des Abrufs geändert." });
-    res.json(result);
-  } catch { res.status(502).json({ error: "Bitpanda-Portfoliohistorie ist derzeit nicht verfügbar. Der gespeicherte Verlauf bleibt erhalten." }); }
+    const archive = req.query.range === "total" ? await readPortfolioHistoryArchive(archiveFile) : null;
+    if (revision !== settingsRevision) return res.status(409).json({ error: "Konto wurde während des Abrufs geändert." });
+    res.json(archive ? { ...archive, stale: result.stale, warning: result.warning } : result);
+  } catch {
+    if (revision !== settingsRevision) return res.status(409).json({ error: "Konto wurde während des Abrufs geändert." });
+    try {
+      const archive = req.query.range === "total" ? await readPortfolioHistoryArchive(archiveFile) : null;
+      if (revision !== settingsRevision) return res.status(409).json({ error: "Konto wurde während des Abrufs geändert." });
+      if (archive) return res.json({ ...archive, stale: true, warning: "Bitpanda derzeit nicht erreichbar; dauerhafter Archivstand." });
+    } catch { /* Preserve unreadable archive; never replace it with empty data. */ }
+    res.status(502).json({ error: "Bitpanda-Portfoliohistorie ist derzeit nicht verfügbar. Der gespeicherte Verlauf bleibt erhalten." });
+  }
 });
 
 function appendPortfolioSnapshot(cache, dashboardData) {
@@ -1330,6 +1376,8 @@ function compactPortfolioSnapshots(snapshots, now = Date.now()) {
 }
 
 async function buildDashboardData(previousCache = null) {
+  // Archive the rolling YEAR feed even when nobody opens the chart.
+  void portfolioHistoryLoader.load("YEAR").catch(error => console.error("Portfolio-Archiv konnte nicht aktualisiert werden:", error.message));
   const transactionsRequest = fetchWantedFiatMovements();
   const custodyRequest = fetchCryptoWalletTransactions();
   const walletRequests = Promise.allSettled([
@@ -1337,7 +1385,7 @@ async function buildDashboardData(previousCache = null) {
     Promise.all([fetchWalletBalances(), custodyRequest, fetchReservedCryptoTransactions()])
   ]);
   const apiHistoryRequest = portfolioHistoryLoader.load("DAY").catch(() => ({ available: false, warning: "Bitpanda-Portfoliohistorie ist derzeit nicht verfügbar." }));
-  const [transactions, dividends, leveragePositions, profitLossResult, walletResults, portfolioApiHistory] = await Promise.all([
+  const [fiatTransactions, dividends, leveragePositions, profitLossResult, walletResults, portfolioApiHistory] = await Promise.all([
     transactionsRequest, fetchDividendMovements(), fetchLeveragePositions(),
     transactionsRequest.then(transactions => fetchProfitLoss(transactions, { includeAccountInputs: true, financingRequest: custodyRequest })),
     walletRequests, apiHistoryRequest
@@ -1345,6 +1393,7 @@ async function buildDashboardData(previousCache = null) {
   // Bitpanda flags recurring-plan deposits, but not always the buy that follows.
   // Pass those deposits along so the profit calculation can identify the matching buy.
   const { accountInputs, ...profitLoss } = profitLossResult;
+  const transactions = mergeSavingsCashflows(fiatTransactions, accountInputs?.operations, accountInputs?.eurCurrencyId);
   const fiatPeriods = calculateFiatPeriods(transactions, dividends);
   let fiatWallets = [];
   let openPositions = profitLoss.openPositions || [];
@@ -1480,6 +1529,7 @@ async function getDashboardData({ forceRefresh = false, allowStale = false } = {
     const corrections = await readJsonFile(path.join(accountDir(), "portfolio-history-corrections.json"), []);
     cached.snapshots = excludeCorrectedSnapshots(cached.snapshots || [], corrections);
     cached.portfolioHistoryWarning = portfolioSnapshotIssue(cached);
+    cached.dailyOpenings = await readJsonFile(path.join(accountDir(), "daily-openings.json"), {});
   }
   const cachedAt = cached?.loadedAt ? new Date(cached.loadedAt).getTime() : 0;
 
@@ -1500,8 +1550,12 @@ async function getDashboardData({ forceRefresh = false, allowStale = false } = {
     const runningRefresh = (async () => {
       const fresh = await buildDashboardData(cached);
       if (refreshRevision !== settingsRevision) throw new Error("Die Zugangsdaten wurden während der Aktualisierung geändert.");
+      fresh.dailyOpenings = await recordDailyOpening(path.join(accountDir(), "daily-openings.json"), fresh);
       await writeDashboardCache(refreshFile, fresh, cachedRaw?.loadedAt);
-      if (refreshRevision === settingsRevision) dashboardEvents.publish(fresh.loadedAt);
+      if (refreshRevision === settingsRevision) {
+        dashboardEvents.publish(fresh.loadedAt);
+        notifications.evaluate(accountDir(), fresh).catch(error => console.error("Benachrichtigungen:", error.message));
+      }
       return fresh;
     });
     dashboardRefreshPromise = runningRefresh();
@@ -2717,7 +2771,8 @@ async function fetchProfitLoss(savingsTransactions = [], { includeAccountInputs 
     const failedInput = inputResults.find(result => result.status === "rejected");
     if (failedInput) throw failedInput.reason;
     const [operations, eurCurrencyId, financingTransactions] = inputResults.map(result => result.value);
-    paidTax = calculatePaidTax(operations, { eurCurrencyId, trades });
+    const taxPreferences = await readJsonFile(path.join(accountDir(), "tax-preferences.json"), {});
+    paidTax = calculatePaidTax(operations, { eurCurrencyId, trades, excludeCryptoSaleTax: taxPreferences?.excludeCryptoSaleTax === true, isCryptoTrade: trade => Boolean(trade && getAssetCategory(trade) === "crypto") });
     trades = enrichTradesWithLeverageFees(enrichTradesWithBookedFees(trades, operations, eurCurrencyId), operations, eurCurrencyId, financingTransactions);
     if (includeAccountInputs) {
       const results = await metadataRequest;
@@ -3144,7 +3199,7 @@ app.get("/widget/portfolio", async (req, res) => {
   } catch (error) {
     const preview = localPortfolioPreview(
       ensurePortfolioReturnFields(await readJsonFile(DASHBOARD_CACHE_FILE, null)),
-      { enabled: PERSIST_CREDENTIALS && !AUTH_REQUIRED, calculationVersion: DASHBOARD_CALCULATION_VERSION }
+      { enabled: !STABLE_ACCOUNT_DIR && !AUTH_REQUIRED, calculationVersion: DASHBOARD_CALCULATION_VERSION }
     );
     if (preview) return res.json(compactWidgetData(preview, await readCashflowOverrides()));
     res.status(502).json({ error: "Portfolio konnte nicht aktualisiert werden." });
@@ -3159,7 +3214,7 @@ app.get("/dashboard-data", async (req, res) => {
     console.error(error);
     const preview = localPortfolioPreview(
       ensurePortfolioReturnFields(await readJsonFile(DASHBOARD_CACHE_FILE, null)),
-      { enabled: PERSIST_CREDENTIALS && !AUTH_REQUIRED, calculationVersion: DASHBOARD_CALCULATION_VERSION }
+      { enabled: !STABLE_ACCOUNT_DIR && !AUTH_REQUIRED, calculationVersion: DASHBOARD_CALCULATION_VERSION }
     );
     if (preview) return sendCompressedJson(req, res, preview);
     res.status(500).json({ error: error.message });
@@ -3226,3 +3281,20 @@ function scheduleBackgroundRefresh() {
   backgroundRefreshTimeout.unref();
 }
 scheduleBackgroundRefresh();
+
+// Independent of browser/widget requests. Recompute after each local midnight
+// so daylight-saving changes do not move the scheduled check.
+function scheduleDailyOpening() {
+  const now = Date.now();
+  const start = dayStart(now);
+  const target = dayStart(start + 36 * 3600000);
+  const timer = setTimeout(() => {
+    scheduleDailyOpening();
+    if (!apiKey || savingSettings) return;
+    const pending = dashboardRefreshPromise;
+    Promise.resolve(pending).catch(() => {}).then(() => getDashboardData({ forceRefresh: true }))
+      .catch(error => console.error(`Tagesöffnung fehlgeschlagen: ${error.message}`));
+  }, target - now);
+  timer.unref();
+}
+scheduleDailyOpening();

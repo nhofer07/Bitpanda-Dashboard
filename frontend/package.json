@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "node scripts/demo.mjs",
     "build": "vite build",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test"

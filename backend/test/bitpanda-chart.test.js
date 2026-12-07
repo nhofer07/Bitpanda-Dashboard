@@ -66,3 +66,17 @@ test('unusable long history recovers with Bitpanda and discloses its shorter cov
  assert.match(result.source,/Bitpanda/);
  assert.match(result.note,/bis zu fünf Jahren/);
 });
+
+test('day chart includes the opening move of the 07:30 candle in its daily change', async () => {
+  const result = await loadBitpandaChart({ symbol: 'CAT', category: 'stock', range: '1d', fetchImpl: async url => ({
+    ok: true, json: async () => String(url).includes('/v3/assets')
+      ? { data: [{ attributes: { symbol: 'CAT', group: 'stock', pid: 'caterpillar' } }] }
+      : { data: [
+        { attributes: { open: '492.60', close: '487.50', time: { date_iso8601: '2026-11-25T07:30:00+01:00' } } },
+        { attributes: { open: '487.50', close: '480.05', time: { date_iso8601: '2026-11-25T08:00:00+01:00' } } }
+      ] }
+  }) });
+  assert.deepEqual(result.history.map(p => p.close), [492.6, 487.5, 480.05]);
+  assert.equal(result.history[0].date, '2026-11-25T06:30:00.000Z');
+  assert.ok(Math.abs((result.history.at(-1).close - result.history[0].close) + 12.55) < 1e-9);
+});

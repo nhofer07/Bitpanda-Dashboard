@@ -9,6 +9,20 @@
   {
     "container": "portfolio-home",
     "before": "hero-card portfolio-hero",
+    "after": "section-shortcuts",
+    "gap": 24,
+    "expected": 24
+  },
+  {
+    "container": "portfolio-home",
+    "before": "section-shortcuts",
+    "after": "",
+    "gap": 24,
+    "expected": 24
+  },
+  {
+    "container": "portfolio-home",
+    "before": "",
     "after": "stats-grid portfolio-stats",
     "gap": 24,
     "expected": 24
@@ -23,13 +37,13 @@
   {
     "container": "portfolio-home",
     "before": "portfolio-metric-help",
-    "after": "table-card snapshot-card portfolio-value-card",
+    "after": "table-card portfolio-positions-card portfolio-positions-target",
     "gap": 24,
     "expected": 24
   },
   {
     "container": "portfolio-home",
-    "before": "table-card snapshot-card portfolio-value-card",
+    "before": "table-card portfolio-positions-card portfolio-positions-target",
     "after": "table-card snapshot-card allocation-card",
     "gap": 24,
     "expected": 24
@@ -44,13 +58,6 @@
   {
     "container": "portfolio-home",
     "before": "overview-grid",
-    "after": "table-card portfolio-positions-card portfolio-positions-target",
-    "gap": 24,
-    "expected": 24
-  },
-  {
-    "container": "portfolio-home",
-    "before": "table-card portfolio-positions-card portfolio-positions-target",
     "after": "table-card portfolio-positions-card portfolio-watchlist-card",
     "gap": 24,
     "expected": 24

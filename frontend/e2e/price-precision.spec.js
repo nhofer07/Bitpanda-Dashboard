@@ -18,7 +18,7 @@ for(const width of [390,1440]) for(const [symbol,value,formatted] of [['XRP',1.1
  await chart.screenshot({path:`../artifacts/ui-review/price-${symbol}-${width}.png`});
 });
 
-test('even a high-priced asset gets distinct chart labels when price movements are small',async({page})=>{
+test('small price movements retain precision without exaggerating the chart scale',async({page})=>{
  const state=await mockApp(page);
  state.dashboard.openPositions=[{...asset,currentPrice:71924.9732}];
  await page.route('**/api/market/history*',route=>route.fulfill({json:{history:[{date:at(9),close:71924.9730},{date:at(12),close:71924.9732}],source:'Bitpanda',sourceCurrency:'EUR',currency:'EUR',interval:'5m'}}));
@@ -26,6 +26,8 @@ test('even a high-priced asset gets distinct chart labels when price movements a
  const chart=page.locator('.market-history');
  await expect(chart.locator('.history-summary strong')).toContainText('71.924,9732 EUR');
  const labels=await chart.locator('.history-svg text').allTextContents();
- const ticks=labels.filter(text=>text.startsWith('71.924,'));
+ const ticks=labels.filter(text=>/^\d[\d.]*,\d+$/.test(text));
  expect(new Set(ticks).size).toBe(3);
+ const values=ticks.map(text=>Number(text.replaceAll('.','').replace(',','.')));
+ expect(Math.max(...values)-Math.min(...values)).toBeGreaterThan(700);
 });

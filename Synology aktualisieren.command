@@ -4,13 +4,23 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 NAS_HOST="${SYNOLOGY_HOST:-192.168.0.147}"
+HOME_NAS_HOST="192.168.0.147"
+TAILSCALE_NAS_HOST="100.75.14.0"
+NETWORK_STATE_FILE="${SYNOLOGY_NETWORK_STATE_FILE:-$HOME/.config/bitpanda-dashboard/update-network}"
+NETWORK_MODE=""
 NAS_USER="Nico Hofer"
 REMOTE_DIR="/volume1/docker/Bitpanda-Dashboard"
 BACKUP_DIR="/volume1/docker/Bitpanda-Dashboard-backups"
 SSH_KEY="$HOME/.ssh/synology_bitpanda"
-SSH_OPTIONS=(-o ServerAliveInterval=30)
+SSH_OPTIONS=(-o ConnectTimeout=15 -o ConnectionAttempts=1 -o ServerAliveInterval=30 -o ServerAliveCountMax=2)
+# Home and Tailscale addresses belong to the same NAS. Reuse its trusted
+# home-network identity instead of waiting on a hidden first-connection prompt.
+if [ "$NAS_HOST" = "$HOME_NAS_HOST" ] || [ "$NAS_HOST" = "$TAILSCALE_NAS_HOST" ]; then
+  SSH_OPTIONS+=(-o "HostKeyAlias=$HOME_NAS_HOST")
+fi
 TEMP_DIR=""
 SYNOLOGY_PASSWORD=""
+KEYCHAIN_SERVICE="com.bitpanda-dashboard.synology-update.$HOME_NAS_HOST"
 
 if [ -f "$SSH_KEY" ]; then
   SSH_OPTIONS+=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o AddKeysToAgent=yes -o UseKeychain=yes)
@@ -19,9 +29,23 @@ fi
 finish() {
   status=$?
   trap - EXIT INT TERM
+  set +e
   unset SYNOLOGY_PASSWORD
   if [ -n "$TEMP_DIR" ] && [ -d "$TEMP_DIR" ]; then
     /bin/rm -rf -- "$TEMP_DIR"
+  fi
+  if [ "${RETURN_TO_TERMINAL:-0}" = "1" ]; then
+    printf '\nUpdater beendet. Du bist jetzt im Terminal.\n'
+    exec "${SHELL:-/bin/zsh}" -i
+  fi
+  if [ "$status" -ne 0 ]; then
+    printf '\n✗ Synology-Update abgebrochen (Fehlercode %s).\n' "$status"
+    printf 'Die Fehlermeldung oben bleibt sichtbar.\n'
+    if [ -t 0 ]; then
+      printf '\nEnter drücken, um dieses Fenster zu schließen: '
+      IFS= read -r _finish_action
+    fi
+    exit "$status"
   fi
   # A .command file normally leaves Terminal's "process completed" window open,
   # depending on the user's profile settings. Close only the exact Terminal
@@ -48,7 +72,9 @@ APPLESCRIPT
   exit "$status"
 }
 
-trap finish EXIT INT TERM
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 cd "$SCRIPT_DIR"
 
@@ -69,9 +95,21 @@ run_with_synology_password() {
 set timeout -1
 set password $env(SYNOLOGY_PASSWORD)
 set command $argv
+set prompts 0
 spawn {*}$command
 expect {
+  -re {(?i)(permission denied|authentication failed|sorry, try again|incorrect password|falsches passwort)} {
+    catch {close}
+    catch {wait}
+    exit 77
+  }
   -re {(?i)(password|passwort):[ ]*$} {
+    incr prompts
+    if {$prompts > 3} {
+      catch {close}
+      catch {wait}
+      exit 77
+    }
     send -- "$password\r"
     exp_continue
   }
@@ -86,12 +124,128 @@ if [ -t 1 ]; then clear; fi
 printf '\n╭────────────────────────────────────────╮\n'
 printf '│  Bitpanda Dashboard · Synology-Update  │\n'
 printf '╰────────────────────────────────────────╯\n\n'
-printf 'Synology-Passwort (Eingabe bleibt unsichtbar): '
-IFS= read -r -s SYNOLOGY_PASSWORD
-printf '\n\n'
-if [ -z "$SYNOLOGY_PASSWORD" ]; then
-  printf 'Es wurde kein Passwort eingegeben.\n'
-  exit 1
+
+read_action() {
+  action=""
+  if [ -t 0 ]; then
+    IFS= read -r -n 1 action || return 1
+    printf '\n'
+  else
+    IFS= read -r action || return 1
+  fi
+}
+
+apply_network() {
+  case "$NETWORK_MODE" in
+    home) NAS_HOST="$HOME_NAS_HOST"; NETWORK_LABEL='Heimnetzwerk' ;;
+    away) NAS_HOST="$TAILSCALE_NAS_HOST"; NETWORK_LABEL='Unterwegs · Tailscale';;
+  esac
+  printf '\nNetzwerk: %s · %s\n' "$NETWORK_LABEL" "$NAS_HOST"
+  printf 'DSM öffnen: https://%s:5001\n' "$NAS_HOST"
+  if [ "$NETWORK_MODE" = away ]; then
+    printf 'Tailscale muss auf diesem Mac eingeschaltet sein.\n'
+  fi
+  if ! (umask 077; mkdir -p "$(dirname "$NETWORK_STATE_FILE")" && printf '%s\n' "$NETWORK_MODE" > "$NETWORK_STATE_FILE.tmp" && mv "$NETWORK_STATE_FILE.tmp" "$NETWORK_STATE_FILE"); then
+    printf 'Die Netzwerkauswahl konnte nicht für den nächsten Start gespeichert werden.\n'
+  fi
+}
+
+if [ -n "${SYNOLOGY_HOST:-}" ]; then
+  NETWORK_LABEL='Vorgegebene Adresse'
+  printf 'Ziel über SYNOLOGY_HOST: %s\n' "$NAS_HOST"
+else
+  if [ -f "$NETWORK_STATE_FILE" ]; then
+    IFS= read -r NETWORK_MODE < "$NETWORK_STATE_FILE" || true
+  fi
+  case "$NETWORK_MODE" in home|away) ;; *) NETWORK_MODE="" ;; esac
+  while true; do
+    if [ -n "$NETWORK_MODE" ]; then
+      case "$NETWORK_MODE" in home) previous_label='Heimnetzwerk';; away) previous_label='Unterwegs · Tailscale';; esac
+      printf 'Letzte Auswahl: %s\n' "$previous_label"
+      printf 'R = wie zuletzt starten · W = Netzwerk wechseln · H = Heimnetz · A = außerhalb · B = beenden zum Terminal · Enter = Fenster schließen: '
+    else
+      printf 'Wo bist du? H = Heimnetzwerk · A = außerhalb über Tailscale · B = beenden zum Terminal · Enter = Fenster schließen: '
+    fi
+    read_action || exit 0
+    case "$action" in
+      h|H) NETWORK_MODE=home; break ;;
+      a|A) NETWORK_MODE=away; break ;;
+      r|R) if [ -n "$NETWORK_MODE" ]; then break; fi ;;
+      w|W) if [ "$NETWORK_MODE" = home ]; then NETWORK_MODE=away; break; elif [ "$NETWORK_MODE" = away ]; then NETWORK_MODE=home; break; fi ;;
+      b|B) RETURN_TO_TERMINAL=1; exit 0 ;;
+      '') exit 0 ;;
+    esac
+    printf 'Bitte eine der angezeigten Tasten wählen.\n'
+  done
+  apply_network
+fi
+
+# Use the same Keychain entry for home and Tailscale access to this NAS.
+# Custom hosts get a separate entry, even when the login name is identical.
+if [ "$NAS_HOST" != "$HOME_NAS_HOST" ] && [ "$NAS_HOST" != "$TAILSCALE_NAS_HOST" ]; then
+  KEYCHAIN_SERVICE="com.bitpanda-dashboard.synology-update.$NAS_HOST"
+fi
+
+read_synology_password() {
+  printf 'Synology-Passwort (Eingabe bleibt unsichtbar): '
+  IFS= read -r -s SYNOLOGY_PASSWORD || return 1
+  printf '\n'
+  if [ -z "$SYNOLOGY_PASSWORD" ]; then
+    printf 'Es wurde kein Passwort eingegeben.\n'
+    return 1
+  fi
+}
+
+save_synology_password() {
+  command -v security >/dev/null 2>&1 || return 1
+  # Feed the command through stdin so the password never appears in process
+  # arguments, shell history, project files, or updater logs.
+  local escaped_password escaped_account escaped_service saved_password
+  escaped_password="${SYNOLOGY_PASSWORD//\\/\\\\}"
+  escaped_password="${escaped_password//\"/\\\"}"
+  escaped_account="${NAS_USER//\\/\\\\}"
+  escaped_account="${escaped_account//\"/\\\"}"
+  escaped_service="${KEYCHAIN_SERVICE//\\/\\\\}"
+  escaped_service="${escaped_service//\"/\\\"}"
+  printf 'add-generic-password -U -a "%s" -s "%s" -w "%s"\n' "$escaped_account" "$escaped_service" "$escaped_password" | security -i >/dev/null 2>&1 || return 1
+  saved_password="$(security find-generic-password -a "$NAS_USER" -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)" || return 1
+  [ "$saved_password" = "$SYNOLOGY_PASSWORD" ]
+}
+
+password_from_keychain=0
+if [ "${SYNOLOGY_PASSWORD_RESET:-0}" != "1" ] && command -v security >/dev/null 2>&1; then
+  if SYNOLOGY_PASSWORD="$(security find-generic-password -a "$NAS_USER" -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)" && [ -n "$SYNOLOGY_PASSWORD" ]; then
+    password_from_keychain=1
+    printf 'Synology-Passwort aus dem macOS-Schlüsselbund geladen.\n'
+  fi
+fi
+if [ "$password_from_keychain" = 0 ]; then read_synology_password || exit 1; fi
+
+while true; do
+  printf 'Anmeldung an der Synology prüfen …\n'
+  if auth_output="$(run_with_synology_password ssh -tt "${SSH_OPTIONS[@]}" -l "$NAS_USER" "$NAS_HOST" 'sudo -k; sudo -v' 2>&1)"; then
+    break
+  else
+    auth_status=$?
+    if [ "$auth_status" != 77 ]; then
+      printf 'Synology nicht erreichbar oder Anmeldung nicht möglich (Fehlercode %s).\n' "$auth_status"
+      printf 'Ziel: %s · Benutzer: %s\n' "$NAS_HOST" "$NAS_USER"
+      printf 'Netzwerk und SSH-Zugang prüfen. Technische Details:\n'
+      printf '%s\n' "${auth_output//"$SYNOLOGY_PASSWORD"/[ausgeblendet]}"
+      unset auth_output
+      exit 1
+    fi
+    printf 'Das Synology-Passwort wurde abgelehnt. Bitte erneut eingeben.\n'
+    password_from_keychain=0
+    read_synology_password || exit 1
+  fi
+done
+if [ "$password_from_keychain" = 0 ]; then
+  if save_synology_password; then
+    printf 'Passwort im macOS-Schlüsselbund gespeichert. Künftig wird es automatisch geladen.\n'
+  else
+    printf 'Schlüsselbund nicht verfügbar. Das Passwort wird nur für diesen Durchlauf verwendet.\n'
+  fi
 fi
 
 perform_update() (
@@ -165,8 +319,24 @@ run_remote() {
   draw_progress
 }
 
+run_local() {
+  "$@" >>"$UPDATE_LOG" 2>&1 &
+  local_pid=$!
+  started_at=$SECONDS
+  frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+  frame=0
+  while kill -0 "$local_pid" 2>/dev/null; do
+    elapsed=$((SECONDS - started_at))
+    draw_progress "  ${frames[$frame]} aktiv · ${elapsed}s"
+    frame=$(((frame + 1) % ${#frames[@]}))
+    sleep 0.25
+  done
+  wait "$local_pid"
+  draw_progress
+}
+
 progress 'Frontend auf dem Mac bauen und Release prüfen'
-python3 scripts/package-release.py --synology >>"$UPDATE_LOG" 2>&1
+run_local python3 scripts/package-release.py --synology
 
 progress 'Temporären Arbeitsordner anlegen'
 TEMP_DIR="$(mktemp -d /tmp/bitpanda-synology-update.XXXXXX)"
@@ -244,11 +414,21 @@ while true; do
     printf '\n✗ Das Update wurde mit einem Fehler beendet. Die vorhandenen Datenordner wurden nicht gelöscht.\n'
   fi
 
-  printf '\nR = Nico aktualisieren · J = Josi aktualisieren · Enter = Fenster schließen: '
-  IFS= read -r action
+  printf '\nAktuelles Netzwerk: %s · %s\n' "$NETWORK_LABEL" "$NAS_HOST"
+  printf 'R = Nico erneut aktualisieren · J = Josi aktualisieren'
+  if [ -n "$NETWORK_MODE" ]; then printf ' · W = Netzwerk wechseln und erneut aktualisieren'; fi
+  printf ' · B = beenden zum Terminal · Enter = Fenster schließen: '
+  read_action || break
   case "$action" in
+    b|B) RETURN_TO_TERMINAL=1; break ;;
     r|R) UPDATE_TARGET='nico'; printf '\nUpdate für Nico wird gestartet …\n'; continue ;;
     j|J) UPDATE_TARGET='josi'; printf '\nUpdate für Josi wird gestartet …\n'; continue ;;
+    w|W)
+      if [ -n "$NETWORK_MODE" ]; then
+        if [ "$NETWORK_MODE" = home ]; then NETWORK_MODE=away; else NETWORK_MODE=home; fi
+        apply_network
+        continue
+      fi ;;
   esac
   break
 done

@@ -1,7 +1,7 @@
 // Official history contains closing values labelled by the beginning of each
 // time bucket. Keep those labels intact, but subtract a cashflow in the bucket
 // that already contains it. Tooltips retain the original booking timestamp.
-export function portfolioHistoryCashflows(points, cashflows, coverageEndAt) {
+export function portfolioHistoryCashflows(points, cashflows, coverageEndAt, observations = []) {
   if (points.length < 2) return { calculation: [], markers: [] };
   const intervals = points.slice(1).map((p, i) => p.time - points[i].time).filter(value => value > 0).sort((a, b) => a - b);
   if (!intervals.length) return { calculation: [], markers: [] };
@@ -18,6 +18,21 @@ export function portfolioHistoryCashflows(points, cashflows, coverageEndAt) {
     // Across a missing interval the earlier point cannot contain a later
     // booking. Apply it to the next available valuation instead.
     if (next && next.time - chartTime > interval * 1.5 && flow.time >= chartTime + interval) chartTime = next.time;
+    // A booking near the bucket boundary can reach the chart feed one bucket
+    // later. Confirm both balances independently before moving its adjustment.
+    if (next && chartTime === points[index].time && Number.isFinite(flow.signedAmount)) {
+      const window = Math.min(interval, 15 * 60_000);
+      const trusted = observations.filter(p => !p.synthetic && !p.reconstructed && !p.correction && Number.isFinite(p.value));
+      const before = trusted.filter(p => p.time < flow.time && p.time >= flow.time - window).sort((a,b) => a.time-b.time).at(-1);
+      const after = trusted.filter(p => p.time >= flow.time && p.time <= flow.time + window).sort((a,b) => a.time-b.time)[0];
+      if (before && after) {
+        const tolerance = Math.max(5, Math.min(before.value, after.value) * .003);
+        if (Math.abs(after.value - before.value - flow.signedAmount) <= tolerance
+            && Math.abs(points[index].value - before.value) <= tolerance
+            && Math.abs(next.value - after.value) <= tolerance
+            && Math.abs(points[index].value - after.value) > tolerance) chartTime = next.time;
+      }
+    }
     calculation.push({ ...flow, time: chartTime });
     markers.push({ ...flow, chartTime });
   }

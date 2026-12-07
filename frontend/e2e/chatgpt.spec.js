@@ -1,6 +1,14 @@
 import { test, expect } from '@playwright/test';
 import { mockApp } from './fixtures.js';
 
+async function openAssetAnalysis(page) {
+  await page.goto('/#ai');
+  await page.getByRole('button', { name: 'Asset analysieren', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Welches Asset möchtest du analysieren?' }).fill('Bitcoin');
+  await page.clock.runFor(300);
+  await page.getByRole('button', { name: 'Bitcoin · BTC', exact: true }).click();
+}
+
 test('Free mode offers copying but never starts direct inference', async ({ page }) => {
   await mockApp(page);
   let requests = 0;
@@ -8,7 +16,7 @@ test('Free mode offers copying but never starts direct inference', async ({ page
     if (route.request().url().endsWith('/analysis')) requests++;
     await route.fulfill({ json: { connected: false, eligible: false, accounts: [] } });
   });
-  await page.goto('/#assets');
+  await openAssetAnalysis(page);
   const panel = page.locator('.ai-analysis');
   await expect(panel.getByRole('button', { name: 'Mit ChatGPT analysieren' })).toBeDisabled();
   await expect(panel.getByRole('button', { name: 'Analyse für ChatGPT kopieren' })).toBeEnabled();
@@ -23,7 +31,7 @@ test('explicit analysis sends only identity and preferences; safely renders mode
     if (url.endsWith('/analysis')) { received = route.request().postDataJSON(); json = { text: '## Einschätzung\nAbwarten. Daten fehlen.\n\n[Quelle](https://example.org)\n<script>alert(1)</script>', model: 'Testmodell', updatedAt: '2026-10-29T12:00:00Z' }; }
     await route.fulfill({ json });
   });
-  await page.goto('/#assets'); const panel = page.locator('.ai-analysis');
+  await openAssetAnalysis(page); const panel = page.locator('.ai-analysis');
   await expect(panel.getByRole('button', { name: 'Mit ChatGPT analysieren' })).toBeEnabled();
   expect(received).toBeUndefined();
   await expect(panel.getByLabel('Trade- / Anlagehorizont')).toHaveValue('2–4 Wochen');
@@ -60,7 +68,7 @@ test('mobile analysis has no horizontal overflow and quota does not show partial
     if (url.endsWith('/analysis')) return route.fulfill({ status: 400, json: { error: 'Kontingent ausgeschöpft. Es wird keine kostenpflichtige API verwendet.' } });
     await route.fulfill({ json: url.endsWith('/models') ? { models: [{ id: 'test', name: 'Test' }] } : { eligible: true } });
   });
-  await page.goto('/#assets'); const panel = page.locator('.ai-analysis'); await panel.getByRole('button', { name: 'Mit ChatGPT analysieren' }).click();
+  await openAssetAnalysis(page); const panel = page.locator('.ai-analysis'); await panel.getByRole('button', { name: 'Mit ChatGPT analysieren' }).click();
   await expect(panel.getByRole('status')).toContainText('Kontingent ausgeschöpft');
   await expect(panel.locator('.ai-result')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

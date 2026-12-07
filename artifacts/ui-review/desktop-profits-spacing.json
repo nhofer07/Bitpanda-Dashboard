@@ -16,20 +16,27 @@
   {
     "container": "profit-loss-view",
     "before": "section-shortcuts",
-    "after": "view-panel",
+    "after": "profit-mode-panel",
     "gap": 24,
     "expected": 24
   },
   {
     "container": "profit-loss-view",
-    "before": "view-panel",
-    "after": "stats-grid profit-stats-grid",
+    "before": "profit-mode-panel",
+    "after": "view-panel profit-filter-panel",
     "gap": 24,
     "expected": 24
   },
   {
     "container": "profit-loss-view",
-    "before": "stats-grid profit-stats-grid",
+    "before": "view-panel profit-filter-panel",
+    "after": "profit-cost-details table-card",
+    "gap": 24,
+    "expected": 24
+  },
+  {
+    "container": "profit-loss-view",
+    "before": "profit-cost-details table-card",
     "after": "category-overview",
     "gap": 24,
     "expected": 24
@@ -37,13 +44,6 @@
   {
     "container": "profit-loss-view",
     "before": "category-overview",
-    "after": "",
-    "gap": 24,
-    "expected": 24
-  },
-  {
-    "container": "profit-loss-view",
-    "before": "",
     "after": "toolbar profit-assets-toolbar",
     "gap": 24,
     "expected": 24
@@ -52,6 +52,13 @@
     "container": "profit-loss-view",
     "before": "toolbar profit-assets-toolbar",
     "after": "table-card profit-desktop-table",
+    "gap": 24,
+    "expected": 24
+  },
+  {
+    "container": "profit-loss-view",
+    "before": "table-card profit-desktop-table",
+    "after": "",
     "gap": 24,
     "expected": 24
   }

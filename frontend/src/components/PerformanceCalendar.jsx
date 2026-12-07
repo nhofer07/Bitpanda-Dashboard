@@ -1,3 +1,5 @@
+import { dailyPortfolio } from '../../../backend/daily-portfolio.js';
+import { usePortfolioHistory } from './usePortfolioHistory.js';
 import AdaptiveTable from "./AdaptiveTable.jsx";
 import DataNote from "./DataNote.jsx";
 import PageIntro from "./PageIntro.jsx";
@@ -18,7 +20,14 @@ export default function PerformanceCalendar({ data, loading, error, cashflowOver
   const [mode, setMode] = useState("portfolio");
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selectedDay, setSelectedDay] = useState(() => today);
-  const portfolioDays = useMemo(() => buildPortfolioDays({ snapshots: data?.snapshots, currentValue: data?.portfolioHistoryWarning ? undefined : data?.portfolio?.totalValue, loadedAt: data?.loadedAt, historyStartedAt: data?.portfolioHistoryStartedAt, transactions: data?.transactions, cashflowOverrides }), [data, cashflowOverrides]);
+  const history = usePortfolioHistory('1d', data?.loadedAt, data?.portfolioApiHistory);
+  const portfolioDays = useMemo(() => {
+    const days = buildPortfolioDays({ dailyOpenings: data?.dailyOpenings, snapshots: data?.snapshots, currentValue: data?.portfolioHistoryWarning ? undefined : data?.portfolio?.totalValue, loadedAt: data?.loadedAt, historyStartedAt: data?.portfolioHistoryStartedAt, transactions: data?.transactions, cashflowOverrides });
+    const day = dailyPortfolio({ ...data, portfolioApiHistory: history.history }, cashflowOverrides);
+    days.delete(today);
+    if (day.points.length) days.set(today, day);
+    return days;
+  }, [data, cashflowOverrides, history.history, today]);
   const salesDays = useMemo(() => buildSalesDays(data?.profitLoss?.assets), [data?.profitLoss?.assets]);
   const days = mode === "portfolio" ? portfolioDays : salesDays;
   const rows = [...days.values()].filter(day => day.key.startsWith(month));
@@ -43,7 +52,7 @@ export default function PerformanceCalendar({ data, loading, error, cashflowOver
         <button className={mode === "sales" ? "active" : ""} aria-pressed={mode === "sales"} onClick={() => setMode("sales")}>Verkäufe · Netto</button>
       </div>
     </PageIntro>
-    <DataNote title="Berechnung der Tageswerte">{mode === "portfolio" ? "Tägliche Portfolioentwicklung inklusive Guthaben, bereinigt um Ein- und Auszahlungen sowie andere zugeordnete Cashflows. Verkaufserlöse werden nicht als zusätzlicher Gewinn gezählt." : "Netto-Gewinn oder -Verlust aus Verkäufen nach Kauf- und Verkaufsgebühren sowie KESt. Tage ohne Verkäufe bleiben neutral."}</DataNote>
+    <DataNote title="Berechnung der Tageswerte">{mode === "portfolio" ? "Heute: dieselbe Tagesöffnung und derselbe aktuelle Portfoliowert wie im Portfolio-Cockpit und Widget. Gespeicherte Tagesöffnungen bleiben unverändert. Prozent = bereinigtes Ergebnis / Ausgangswert. Frühere Tage: gespeicherte Tagesstände. Portfolioentwicklung inklusive Guthaben, bereinigt um Ein- und Auszahlungen sowie andere zugeordnete Cashflows. Verkaufserlöse werden nicht als zusätzlicher Gewinn gezählt." : "Netto-Gewinn oder -Verlust aus Verkäufen nach Kauf- und Verkaufsgebühren sowie KESt. Tage ohne Verkäufe bleiben neutral."}</DataNote>
     <section className="table-card calendar-card">
       <div className="section-heading calendar-heading">
         <div><span className="eyebrow">{mode === "portfolio" ? "Portfolioentwicklung" : "Realisierte Verkaufsergebnisse"}</span><h3>{monthLabel}</h3></div>

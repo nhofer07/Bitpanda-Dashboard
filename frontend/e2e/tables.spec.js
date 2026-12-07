@@ -26,6 +26,7 @@ for (const width of [360, 390, 768, 1024, 1366, 1440]) test(`all table fields fi
   for (const view of ['home', 'assets', 'fiat', 'profits', 'fees', 'tax', 'account', 'calendar', 'fusion']) {
     await page.goto(`/#${view}`); await ready(page); await openRecords(page);
     if (view === 'fees') {
+      if (width <= 760) await page.locator('.mobile-disclosure > summary').filter({hasText:'Weitere Kosten aus Kontobuchungen'}).click();
       await page.getByText('Weitere Kostenbuchungen öffnen', { exact: false }).click();
       await page.getByText('Gebühren nach Asset · aktuelle Auswahl', { exact: true }).click();
       await openRecords(page);

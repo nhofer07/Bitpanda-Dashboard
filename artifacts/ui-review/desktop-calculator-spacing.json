@@ -16,6 +16,13 @@
   {
     "container": "calculator-view",
     "before": "calculator-grid",
+    "after": "table-card calculator-card average-cost-calculator",
+    "gap": 24,
+    "expected": 24
+  },
+  {
+    "container": "calculator-view",
+    "before": "table-card calculator-card average-cost-calculator",
     "after": "stats-grid calculator-results",
     "gap": 24,
     "expected": 24

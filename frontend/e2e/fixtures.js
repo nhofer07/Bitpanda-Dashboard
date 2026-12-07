@@ -11,19 +11,37 @@ export const dashboard = {
   portfolioHistoryStartedAt: at(9), paidTax: { available: true, salesPaid: 0, totalPaid: 0, dividendsPaid: 0, otherPaid: 0, yearly: [], events: [] }, cache: { status: 'fresh' }, accountInsights: { available: false }, dividends: []
 };
 export async function mockApp(page, overrides = {}) {
+  // Layout tests exercise the iframe boundary, not TradingView's remote network.
+  if (!process.env.LIVE_TRADINGVIEW) await page.route('https://www.tradingview-widget.com/**', route => route.fulfill({ contentType: 'text/html', body: '<html><body style="background:#131722;color:#a4afac;font:14px sans-serif">TradingView-Testchart</body></html>' }));
   await page.clock.install({ time: new Date(at(12)) });
-  const state = { failDashboard: false, accepted: 0, accountReads: 0, quotes: 0, overrides: {}, dashboard: structuredClone(dashboard), ...overrides };
+  const state = { failDashboard: false, accepted: 0, accountReads: 0, quotes: 0, overrides: {}, watchlist: [], dashboard: structuredClone(dashboard), ...overrides };
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url()); const path = url.pathname;
     let data = {}; let status = 200;
-    if (!['GET', 'HEAD'].includes(route.request().method()) && !['/api/cashflow-overrides', '/api/trading/quotes'].includes(path)) { state.accepted++; throw new Error(`Unexpected mutation blocked: ${path}`); }
+    if (!['GET', 'HEAD'].includes(route.request().method()) && !['/api/cashflow-overrides', '/api/trading/quotes', '/api/watchlist'].includes(path)) { state.accepted++; throw new Error(`Unexpected mutation blocked: ${path}`); }
     if (path === '/api/auth/status') data = { required: false };
     else if (path === '/api/dashboard-events') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': fixture\n\n' });
     else if (path === '/api/chatgpt/status') data = { connected: false, eligible: false, accounts: [] };
+    else if (path === '/api/notifications') data = { devices: { laptop: false, phone: false }, registered: { laptop: 0, phone: 0 }, alerts: [], events: [], publicKey: 'test' };
     else if (path === '/api/settings') data = { bitpandaConfigured: true, finnhubConfigured: true, fusionConfigured: true };
     else if (path === '/api/dashboard-data') { data = state.failDashboard ? { error: 'Test: Verbindung unterbrochen' } : state.dashboard; status = state.failDashboard ? 503 : 200; }
+    else if (path === '/api/portfolio-history') {
+      const range = url.searchParams.get('range') || '1d';
+      const timeframes = { '1d': 'DAY', '1w': 'WEEK', '1m': 'MONTH', '6m': 'SIX_MONTH', '1y': 'YEAR', total: 'YEAR' };
+      const snapshots = state.dashboard.snapshots || [];
+      data = { available: snapshots.length >= 2, timeframe: timeframes[range], currency: 'EUR', snapshots, loadedAt: state.dashboard.loadedAt, lastPointAt: snapshots.at(-1)?.createdAt };
+    }
     else if (path === '/api/transactions') data = state.dashboard.transactions;
     else if (path === '/api/dashboard-summary') data = state.summary || { fiat: { monthly: [], yearly: [] }, profitLoss: { monthly: [], yearly: [] }, dividendDetails: [], paidTax: state.dashboard.paidTax };
+    else if (path === '/api/watchlist') {
+      if (route.request().method() === 'PATCH') {
+        const { add, remove } = route.request().postDataJSON();
+        const items = new Map(state.watchlist.filter(item => !remove.includes(item.symbol)).map(item => [item.symbol, item]));
+        for (const item of add) items.set(item.symbol, item);
+        state.watchlist = [...items.values()];
+      }
+      data = state.watchlist;
+    }
     else if (path === '/api/cashflow-overrides') {
       if (route.request().method() === 'PUT') for (const [id, change] of Object.entries(route.request().postDataJSON().changes || {})) state.overrides[id] = change.value;
       data = { overrides: state.overrides, revision: 1 };
@@ -59,6 +77,7 @@ export function visualFixture() {
   data.snapshots = Array.from({ length: 26 }, (_, i) => ({ createdAt: new Date(Date.parse(at(12)) - (25 - i) * 86400000).toISOString(), totalValue: 22500 + i * 60 + Math.sin(i / 2) * 250 }));
   data.snapshots.push(...[9, 10, 11, 12].map((hour, i) => ({ createdAt: at(hour), totalValue: [24000, 24560, 24480, 24563.78][i] })));
   data.portfolioHistoryStartedAt = data.snapshots[0].createdAt;
+  data.dailyOpenings = { '2026-10-26': { time: Date.parse(at(9)), value: 24000, partial: true } };
   data.paidTax = { available: true, salesPaid: 61.1, totalPaid: 65.2, dividendsPaid: 4.1, otherPaid: 0, events: [], yearly: [{ period: '2026', salesPaid: 61.1, totalPaid: 65.2, dividendsPaid: 4.1, otherPaid: 0, withheld: 65.2, refunded: 0, settlements: 0 }] };
   const ledger = [{ id: 'reward-1', date: at(8), year: '2026', name: 'Bitcoin', symbol: 'BTC', assetKey: 'BTC', label: 'Staking-Ertrag', transactionType: 'reward', delta: .0001, balanceAfter: .1, balanceCheck: 'matched', wallet: 'staking-service', feeAmount: 0 }];
   data.accountInsights = { available: true, coverage: { transactions: 128, firstDate: '2026-09-01T10:00:00Z', lastDate: at(12) }, ledger, rewards: [{ ...ledger[0], gross: .00012, fee: .00002, net: .0001, netEur: 3 }], rewardGroups: [{ year: '2026', symbol: 'BTC', assetKey: 'BTC', name: 'Bitcoin', label: 'Staking', count: 1, gross: .00012, fee: .00002, net: .0001, netEur: 3, unvalued: 0 }], costs: [], additionalCostsEur: 0, unvaluedCosts: 0, sourceTax: { totalPaid: 3, events: [] }, specialOperations: [], portfolioAvailable: true, portfolio: data.openPositions.map(p => ({ assetId: p.assetKey, assetKey: p.assetKey, name: p.displayName, symbol: p.assetKey, balance: p.currentQuantity, availableBalance: p.currentQuantity, currentValue: p.currentValue, investedAmount: p.costBasis, averageBuyPrice: p.averageRemainingCost, totalReturn: p.unrealizedProfit, totalReturnPercent: p.unrealizedProfitPercent })) };

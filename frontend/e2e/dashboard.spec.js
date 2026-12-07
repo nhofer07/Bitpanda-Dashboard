@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 import { at, dashboard, mockApp } from './fixtures.js';
 
-test('chart changes geometry and extrema together and remembers actual mode', async ({ page }) => {
+test('chart changes geometry and extrema together and resets actual mode after reload', async ({ page }) => {
   await mockApp(page); await page.goto('/');
   const chart = page.locator('.portfolio-value-card');
   await expect(chart.getByRole('button', { name: 'Tatsächliche Werte anzeigen' })).toHaveAttribute('aria-pressed', 'false');
@@ -11,9 +11,9 @@ test('chart changes geometry and extrema together and remembers actual mode', as
   await expect(chart.locator('polyline')).not.toHaveAttribute('points', line);
   await expect(chart.locator('.portfolio-chart-y-labels')).toContainText('5.100,00');
   await page.reload();
-  await expect(chart.getByRole('button', { name: 'Tatsächliche Werte anzeigen' })).toHaveAttribute('aria-pressed', 'true');
-  await chart.getByText('Darstellung & Berechnung').click();
-  await expect(chart).toContainText('Prozent-Rendite nicht verfügbar');
+  await expect(chart.getByRole('button', { name: 'Tatsächliche Werte anzeigen' })).toHaveAttribute('aria-pressed', 'false');
+  await chart.getByText('Darstellung & Datenbasis').click();
+  await expect(chart).toContainText('Prozent = bereinigtes Tagesergebnis / Ausgangswert');
 });
 
 for (const width of [360, 390, 430]) test(`mobile shell and navigation fit ${width}px`, async ({ page }) => {
@@ -24,12 +24,12 @@ for (const width of [360, 390, 430]) test(`mobile shell and navigation fit ${wid
   await expect(page.locator('.portfolio-hero')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await tabs.getByRole('button', { name: 'Auswertungen' }).click();
-  await expect(page.locator('#mobile-view')).toHaveValue('profits');
+  await expect(page.getByRole('navigation', { name: 'Mobile Unterseiten Auswertungen' }).getByRole('button', { name: 'Gewinne & Verluste', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.mobile-page-title')).toHaveText('Gewinne & Verluste');
   await expect(page.locator('.mobile-profit-list')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await tabs.getByRole('button', { name: 'Portfolio', exact: true }).click();
-  await page.locator('#mobile-view').selectOption('fiat');
+  await page.getByRole('navigation', { name: 'Mobile Unterseiten Portfolio' }).getByRole('button', { name: 'Cashflow', exact: true }).click();
   await page.getByRole('button', { name: 'Tabelle', exact: true }).click();
   await expect(page.locator('.mobile-transaction-list')).toBeVisible();
   await page.locator('.mobile-transaction-card').first().getByText('Details & Zuordnung').click();
@@ -56,19 +56,20 @@ test('background refresh failure retains data and exposes a stale status', async
 });
 
 test('quote refreshes account, distinguishes reserved funds and disables execution after expiry', async ({ page }) => {
-  const state = await mockApp(page); await page.goto('/#assets');
+  const state = await mockApp(page); await page.goto('/#bitpanda');
   const panel = page.locator('.asset-actions');
   await expect(panel.locator('.trade-balance')).toContainText('Gesamtbestand: 0,1');
   await expect(panel.locator('.trade-balance')).toContainText('Davon verfügbar: 0,05');
   await expect(panel.locator('.cash-availability-card > strong')).toHaveText('Nicht verfügbar');
   await expect(panel.locator('.cash-availability-card')).not.toContainText('Falls dein Geld');
   const reads = state.accountReads;
+  await panel.getByLabel('Aktion', { exact: true }).selectOption('SELL');
   await panel.getByLabel('Stückzahl', { exact: true }).fill('0.001');
   await panel.getByRole('button', { name: 'Bitpanda-Preis anfordern' }).click();
   await expect(panel.locator('.quote-countdown')).toContainText('Sekunden gültig');
   expect(state.accountReads).toBeGreaterThan(reads);
   await page.clock.fastForward(31_000);
-  await expect(panel.getByRole('button', { name: 'Jetzt verbindlich kaufen' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Jetzt verbindlich verkaufen' })).toBeDisabled();
   expect(state.accepted).toBe(0);
 });
 
@@ -92,6 +93,7 @@ test('an older response cannot undo a newer dashboard on screen', async ({ page 
   await page.route('**/api/dashboard-data*', route => { pending.push(route); });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => pending.length).toBe(1);
+  await page.clock.runFor(1001);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => pending.length).toBe(2);
   await pending[1].fulfill({ json: { ...dashboard, loadedAt: '2026-10-26T12:01:00Z', portfolio: { ...dashboard.portfolio, totalValue: 5000 } } });
@@ -156,8 +158,8 @@ for (const width of [390, 1440]) test(`section shortcuts preserve route and move
   await nav.getByRole('button', { name: 'Deine Position' }).click();
   await expect(page.locator('#asset-position')).toBeFocused();
   await expect(page).toHaveURL(/#assets$/);
-  await nav.getByRole('button', { name: 'Kaufen & verkaufen' }).click();
-  await expect(page.locator('#asset-trading')).toBeFocused();
+  await nav.getByRole('button', { name: 'Kursverlauf' }).click();
+  await expect(page.locator('#asset-market-chart')).toBeFocused();
   await expect(page).toHaveURL(/#assets$/);
   await page.goto('/#profits');
   await page.getByRole('navigation', { name: 'Bereiche der Gewinnauswertung' }).getByRole('button', { name: 'Alle Assets' }).click();

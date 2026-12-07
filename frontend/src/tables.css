@@ -4,7 +4,7 @@
 .dashboard-shell .adaptive-table-measure .clean-table { width: 100%; }
 .dashboard-shell .adaptive-table > .clean-table { max-width: 100%; }
 .dashboard-shell .adaptive-records { display: grid; gap: 10px; padding: 12px; min-width: 0; }
-.dashboard-shell .adaptive-record { min-width: 0; border: 1px solid var(--edge); border-radius: 12px; background: #17242a; }
+.dashboard-shell .adaptive-record { min-width: 0; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); }
 .dashboard-shell .adaptive-record > summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px 20px; padding: 16px; cursor: pointer; list-style: none; }
 .adaptive-record > summary::-webkit-details-marker { display: none; }
 .adaptive-record-identity, .adaptive-record-value { display: grid; min-width: 0; gap: 5px; }
@@ -22,7 +22,7 @@
 .dashboard-shell .adaptive-record :is(span, small, strong, button, dt, dd, p), .dashboard-shell .adaptive-totals :is(dt, dd, strong) { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .dashboard-shell .adaptive-record :is(select, input) { width: 100%; min-width: 0; max-width: 100%; }
 .adaptive-record .adaptive-row-action { margin: 0 16px 16px; }
-.adaptive-totals { padding: 16px; border: 1px solid var(--edge); border-radius: 12px; background: #1b3026; }
+.adaptive-totals { padding: 16px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface-soft); }
 .adaptive-totals dl { display: flex; flex-wrap: wrap; gap: 16px 24px; margin: 0; }
 .adaptive-totals dl > div { display: grid; gap: 5px; min-width: 0; flex: 1 1 150px; }
 .dashboard-shell :is(.details-table-wrap, .trade-history-table-wrap, .tax-table-scroll, .trade-table-scroll, .assets-table-scroll, .fusion-table-wrap, .allocation-table-wrap, .calendar-trades-scroll, .ranking-table-wrap) { min-width: 0; max-width: 100%; overflow-x: visible; }
@@ -33,3 +33,15 @@
   .dashboard-shell .adaptive-record > dl { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .adaptive-record-identity:only-child { grid-column: 1/-1; }
 }
+
+.table-preview-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 18px; border-top: 1px solid var(--edge); }
+.table-preview-controls > span { color: var(--muted); font-size: 12px; }
+.dashboard-shell .table-preview-controls > button { min-height: 44px; }
+.booking-more { margin-top: 12px; border-top: 1px solid var(--edge); }
+.booking-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 12px 0; color: var(--accent); cursor: pointer; font-size: 12px; list-style: none; }
+.booking-more > summary::-webkit-details-marker { display: none; }
+.booking-more > summary::after { content: '+'; font-size: 18px; }
+.booking-more[open] > summary::after { content: '−'; }
+@media (max-width: 760px) { .table-preview-controls > button { width: 100%; } }
+.booking-hide, .booking-more[open] .booking-show { display: none; }
+.booking-more[open] .booking-hide { display: inline; }

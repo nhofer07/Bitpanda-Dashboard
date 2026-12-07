@@ -29,7 +29,7 @@ test('hidden dashboard loads and refreshes balances, portfolio and market charts
   await expect.poll(()=>requests.portfolio.length).toBeGreaterThan(before.portfolio);
   await expect(page.locator('.portfolio-balance h2')).toContainText('4.250,00');
   await expect(page.locator('.portfolio-chart-selection strong')).toHaveText('4.250,00 €');
-  expect(requests.dashboard.at(-1)).toContain('refresh=1');
+  expect(requests.dashboard.slice(before.dashboard).some(url => url.includes('refresh=1'))).toBe(true);
   await page.clock.fastForward(121_000);
   await expect.poll(()=>requests.market.length).toBeGreaterThan(before.market);
   expect(await page.evaluate(()=>document.visibilityState)).toBe('hidden');
@@ -46,7 +46,7 @@ test('hidden dashboard loads and refreshes balances, portfolio and market charts
   await expect.poll(()=>requests.dashboard.length).toBeGreaterThan(resume);
   await expect(page.locator('.portfolio-balance h2')).toContainText('4.350,00');
   await expect(page.locator('.data-freshness')).toContainText('Daten aktuell');
-  expect(requests.dashboard.at(-1)).toContain('refresh=1');
+  expect(requests.dashboard.at(-1)).not.toContain('refresh=1');
 });
 
 test('server notifications update a hidden dashboard while page timers are paused', async ({page}) => {
@@ -121,4 +121,27 @@ test('initial cached data is visible during rebuilding and transactions are not 
  await page.evaluate(()=>window.testStreams.filter(s=>!s.closed).forEach(s=>s.dispatchEvent(new MessageEvent('dashboard',{data:'{}'}))));
  await expect(page.locator('.portfolio-balance h2')).toContainText('5.000,00');
  await expect(page.locator('.data-freshness')).toContainText('Daten aktuell');
+});
+
+
+test('return loads saved backend data immediately and finishes without a stream', async ({page}) => {
+ const state = await mockApp(page);
+ await page.goto('/');
+ await expect(page.locator('.portfolio-balance h2')).toContainText('4.150,00');
+ const urls = [];
+ let reads = 0;
+ await page.route('**/api/dashboard-data*', route => {
+   urls.push(route.request().url());
+   reads++;
+   return route.fulfill({ json: { ...state.dashboard,
+     loadedAt: reads === 1 ? at(12) : '2026-10-26T12:00:02Z',
+     portfolio: { ...state.dashboard.portfolio, totalValue: reads === 1 ? 4200 : 4300 },
+     cache: reads === 1 ? { status: 'stale', updating: true } : { status: 'hit' }
+   } });
+ });
+ await page.evaluate(() => window.dispatchEvent(new Event('online')));
+ await expect(page.locator('.portfolio-balance h2')).toContainText('4.200,00');
+ await page.clock.fastForward(1600);
+ await expect(page.locator('.portfolio-balance h2')).toContainText('4.300,00');
+ expect(urls.every(url => !url.includes('refresh=1'))).toBe(true);
 });

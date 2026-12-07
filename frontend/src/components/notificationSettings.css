@@ -1,0 +1,11 @@
+.notification-settings { margin-top: 24px; padding: 24px; }
+.notification-settings > p { color: var(--text-muted, #a4b4ba); line-height: 1.6; }
+.notification-devices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
+.notification-device { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border-color, #34444b); border-radius: 12px; padding: 16px; }
+.notification-device small { display: block; margin-top: 6px; }
+.notification-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+.notification-controls label { display: grid; gap: 8px; flex: 1 1 180px; min-width: 0; }
+.notification-controls input, .notification-controls select { width: 100%; min-width: 0; padding: 10px; }
+.notification-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border-color, #34444b); padding: 16px 0; }
+.notification-row p { margin: 6px 0 0; }
+@media(max-width: 600px) { .notification-devices { grid-template-columns: 1fr; } .notification-settings { padding: 16px; } .notification-row { align-items: start; flex-direction: column; } .notification-controls button { max-width: 100%; } }

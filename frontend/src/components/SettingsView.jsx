@@ -1,11 +1,12 @@
+import NotificationSettings from "./NotificationSettings.jsx";
 import { ChatGPTSettings } from "./ChatGPT.jsx";
 import PageIntro from "./PageIntro.jsx";
 import { useEffect, useState } from "react";
-import { updateBrowserCredentials } from "./browserCredentials.js";
+import { updateBrowserCredentials, clearBrowserCredentials } from "./browserCredentials.js";
 
 import { notify } from "./actionFeedback.js";
 
-export default function SettingsView({ onSaved }) {
+export default function SettingsView({ onSaved, dashboardData }) {
   const [status, setStatus] = useState(null);
   const [bitpanda, setBitpanda] = useState("");
   const [finnhub, setFinnhub] = useState("");
@@ -40,6 +41,7 @@ export default function SettingsView({ onSaved }) {
       }
       if (!response.ok) throw new Error(data.error || "Speichern fehlgeschlagen.");
       if (data.credentialsStorage === "memory") updateBrowserCredentials(values);
+      else if (data.credentialsStorage === "encrypted") clearBrowserCredentials();
       setBitpanda(""); setFinnhub(""); setFusion("");
       notify("Einstellungen gespeichert. Die Verbindungen werden neu geladen.", "success", feedbackId);
       try { sessionStorage.setItem("dashboard-settings-saved", "1"); } catch {}
@@ -77,10 +79,11 @@ export default function SettingsView({ onSaved }) {
         {status?.finnhubConfigured && <label className="settings-remove"><input type="checkbox" checked={removeFinnhub} onChange={e => setRemoveFinnhub(e.target.checked)} /><span><strong>Verbindung entfernen</strong><small>Die restliche Marktanalyse bleibt verfügbar.</small></span></label>}
       </section>
       </div>
-      <section className="settings-privacy"><span className="settings-lock" aria-hidden="true">⌁</span><div><strong>So werden deine Keys geschützt</strong>{status?.credentialsStorage === "memory" ? <p>Die Synology hält Keys nur im Arbeitsspeicher. Dieser Browser speichert sie lokal und aktiviert sie nach einem Neustart automatisch. Auf einem neuen Gerät gibst du sie einmalig ein.</p> : <p>Keys liegen außerhalb des Dashboard-Ordners im persönlichen Benutzerverzeichnis und werden niemals an den Browser zurückgegeben.</p>}</div></section>
+      <section className="settings-privacy"><span className="settings-lock" aria-hidden="true">⌁</span><div><strong>So werden deine Keys geschützt</strong>{status?.credentialsStorage === "memory" ? <p>Die Synology hält Keys nur im Arbeitsspeicher. Dieser Browser speichert sie lokal und aktiviert sie nach einem Neustart automatisch. Auf einem neuen Gerät gibst du sie einmalig ein.</p> : <p>Deine Keys werden verschlüsselt im persönlichen Datenordner auf dem Server gespeichert. Sie bleiben nach Neustarts und auf anderen Geräten nach der Anmeldung verfügbar und werden niemals an den Browser zurückgegeben.</p>}</div></section>
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="settings-actions"><button className="primary-button" type="submit" disabled={busy || !status}>{busy ? "Speichert …" : "Änderungen speichern"}</button>{status?.authRequired && <button type="button" className="settings-logout" onClick={logout}>Abmelden</button>}</div>
     </form>
+    <NotificationSettings dashboardData={dashboardData} />
     <ChatGPTSettings />
   </div>;
 }

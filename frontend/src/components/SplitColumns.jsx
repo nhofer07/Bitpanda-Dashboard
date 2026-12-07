@@ -76,9 +76,13 @@ function Column({ title, transactions, overrides }) {
       {transactions.length === 0 ? (
         <p className="muted">Keine Transaktionen gefunden.</p>
       ) : (
-        transactions.map((transaction) => (
-          <TransactionCard key={transaction.id} transaction={transaction} overrides={overrides} />
-        ))
+        <>
+          {transactions.slice(0, 5).map(transaction => <TransactionCard key={transaction.id} transaction={transaction} overrides={overrides} />)}
+          {transactions.length > 5 && <details className="booking-more">
+            <summary><span className="booking-show">Weitere {transactions.length - 5} Buchungen anzeigen</span><span className="booking-hide">Weniger anzeigen</span></summary>
+            {transactions.slice(5).map(transaction => <TransactionCard key={transaction.id} transaction={transaction} overrides={overrides} />)}
+          </details>}
+        </>
       )}
     </section>
   );

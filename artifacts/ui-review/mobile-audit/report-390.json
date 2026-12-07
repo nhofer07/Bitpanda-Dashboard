@@ -1,0 +1,353 @@
+[
+  {
+    "view": "home",
+    "height": 3096,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "24.563,78 €",
+        "y": 208
+      },
+      {
+        "text": "Portfolioentwicklung",
+        "y": 568
+      },
+      {
+        "text": "Offene Positionen",
+        "y": 1758
+      },
+      {
+        "text": "Allokation",
+        "y": 2259
+      },
+      {
+        "text": "",
+        "y": 2833
+      },
+      {
+        "text": "",
+        "y": 2833
+      },
+      {
+        "text": "Watchlist",
+        "y": 2858
+      }
+    ]
+  },
+  {
+    "view": "assets",
+    "height": 3318,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Meine Assets",
+        "y": 570
+      },
+      {
+        "text": "Bitcoin",
+        "y": 941
+      },
+      {
+        "text": "30.000,00 €",
+        "y": 942
+      },
+      {
+        "text": "Bitcoin · Kursverlauf",
+        "y": 1299
+      },
+      {
+        "text": "Deine Position · Bitcoin",
+        "y": 1873
+      },
+      {
+        "text": "Position",
+        "y": 2420
+      },
+      {
+        "text": "Wallet-Abgleich",
+        "y": 2707
+      },
+      {
+        "text": "",
+        "y": 3036
+      },
+      {
+        "text": "Trade-Historie",
+        "y": 3058
+      }
+    ]
+  },
+  {
+    "view": "fiat",
+    "height": 1609,
+    "width": 390,
+    "smallTargets": [],
+    "headings": []
+  },
+  {
+    "view": "account",
+    "height": 1441,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Staking, Earn und Boni · Jahresübersicht",
+        "y": 701
+      },
+      {
+        "text": "Einzelne Ertragsbuchungen",
+        "y": 1138
+      }
+    ]
+  },
+  {
+    "view": "calculator",
+    "height": 1962,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Asset suchen",
+        "y": 375
+      },
+      {
+        "text": "Eingaben",
+        "y": 772
+      },
+      {
+        "text": "",
+        "y": 1315
+      },
+      {
+        "text": "KESt Rechner",
+        "y": 1691
+      }
+    ]
+  },
+  {
+    "view": "profits",
+    "height": 3254,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Gewinn / Verlust nach Anlageklasse",
+        "y": 1366
+      },
+      {
+        "text": "",
+        "y": 3178
+      },
+      {
+        "text": "",
+        "y": 3572
+      }
+    ]
+  },
+  {
+    "view": "overview",
+    "height": 2236,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Monate",
+        "y": 543
+      },
+      {
+        "text": "Oktober 2026",
+        "y": 888
+      },
+      {
+        "text": "Dividenden in diesem Zeitraum",
+        "y": 1881
+      },
+      {
+        "text": "Gewinne / Verluste aus Verkäufen",
+        "y": 2000
+      }
+    ]
+  },
+  {
+    "view": "calendar",
+    "height": 1760,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Oktober 2026",
+        "y": 534
+      },
+      {
+        "text": "Montag, 26. Oktober 2026",
+        "y": 1339
+      }
+    ]
+  },
+  {
+    "view": "fees",
+    "height": 2012,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "",
+        "y": 611
+      },
+      {
+        "text": "Jahresübersicht",
+        "y": 632
+      },
+      {
+        "text": "Einzelne Handels- und Finanzierungsgebühren",
+        "y": 835
+      }
+    ]
+  },
+  {
+    "view": "tax",
+    "height": 1432,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Jahresübersicht",
+        "y": 475
+      },
+      {
+        "text": "Steuerbuchungen",
+        "y": 865
+      },
+      {
+        "text": "Quellensteuer · separat von KESt",
+        "y": 1171
+      }
+    ]
+  },
+  {
+    "view": "market",
+    "height": 1792,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Meine Watchlist",
+        "y": 477
+      },
+      {
+        "text": "Asset auswählen",
+        "y": 1100
+      },
+      {
+        "text": "Aktuelle Marktnews",
+        "y": 1270
+      }
+    ]
+  },
+  {
+    "view": "ai",
+    "height": 1914,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Portfolio verstehen. Assets hinterfragen.",
+        "y": 289
+      },
+      {
+        "text": "Aktuelle Verteilung",
+        "y": 573
+      },
+      {
+        "text": "46.7 %",
+        "y": 658
+      },
+      {
+        "text": "39.0 %",
+        "y": 658
+      },
+      {
+        "text": "14.3 %",
+        "y": 756
+      },
+      {
+        "text": "KI-Analyse · Mein Portfolio",
+        "y": 1030
+      }
+    ]
+  },
+  {
+    "view": "bitpanda",
+    "height": 2127,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Bitcoin",
+        "y": 613
+      },
+      {
+        "text": "Kaufen, verkaufen",
+        "y": 843
+      },
+      {
+        "text": "Asset aus deinem Portfolio wählen",
+        "y": 1695
+      }
+    ]
+  },
+  {
+    "view": "fusion",
+    "height": 3290,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "BTC-EUR",
+        "y": 528
+      },
+      {
+        "text": "Orderbuch",
+        "y": 2045
+      },
+      {
+        "text": "Order aufgeben",
+        "y": 2300
+      },
+      {
+        "text": "Offene Orders",
+        "y": 2882
+      },
+      {
+        "text": "Ausgeführte Trades",
+        "y": 3069
+      }
+    ]
+  },
+  {
+    "view": "settings",
+    "height": 2298,
+    "width": 390,
+    "smallTargets": [],
+    "headings": [
+      {
+        "text": "Bitpanda",
+        "y": 288
+      },
+      {
+        "text": "Bitpanda Fusion",
+        "y": 616
+      },
+      {
+        "text": "Finnhub",
+        "y": 934
+      },
+      {
+        "text": "ChatGPT · KI-Analyse",
+        "y": 1539
+      }
+    ]
+  }
+]

@@ -1,3 +1,5 @@
+const CRYPTO_SALE_TYPES = new Set(['sell', 'advanced_trading_sell', 'margin_trading_close_long']);
+const CRYPTO_SALE_REFUND_WINDOW = 5 * 60_000;
 const SALE_TYPES = new Set(['sell', 'advanced_trading_sell', 'stock_exchange_sell', 'securities_margin_trading_close_long', 'margin_trading_close_long']);
 const cents = value => {
   if (value == null || value === '' || !Number.isFinite(Number(value))) throw new Error('Ungültiger Betrag in einer Steuerbuchung.');
@@ -11,7 +13,7 @@ const categoryOf = type => /dividend/.test(type) ? 'dividends' : SALE_TYPES.has(
 
 // Only cash movements count. Tax debt records and transfers into the tax-credit
 // wallet are bookkeeping entries, not additional payments.
-export function calculatePaidTax(operations, { eurCurrencyId, trades = [] }) {
+export function calculatePaidTax(operations, { eurCurrencyId, trades = [], excludeCryptoSaleTax = false, isCryptoTrade = trade => Boolean(trade?.attributes?.cryptocoin_symbol || trade?.attributes?.cryptocoin_id) }) {
   if (!eurCurrencyId) throw new Error('EUR-Währung für Steuerbuchungen fehlt.');
   const tradeMap = new Map(trades.map(trade => [trade.id, trade]));
   const assetMap = new Map();
@@ -28,6 +30,13 @@ export function calculatePaidTax(operations, { eurCurrencyId, trades = [] }) {
       if (!transactions.has(transaction.transaction_id)) transactions.set(transaction.transaction_id, { ...transaction, operationType: operation.operation_type, tradeId, symbol });
     }
   }
+  const isCryptoSale = transaction => Boolean(transaction &&
+    CRYPTO_SALE_TYPES.has(transaction.operationType) &&
+    transaction.tradeId && isCryptoTrade(tradeMap.get(transaction.tradeId)));
+  const cryptoSaleTimes = [...transactions.values()]
+    .filter(transaction => transaction.transaction_type === 'sell' && isCryptoSale(transaction))
+    .map(transaction => Date.parse(transaction.credited_at))
+    .filter(Number.isFinite);
   const events = [];
   for (const transaction of transactions.values()) {
     if (transaction.currency_id !== eurCurrencyId || transaction.wallet_owner !== 'shared-default') continue;
@@ -46,6 +55,10 @@ export function calculatePaidTax(operations, { eurCurrencyId, trades = [] }) {
     } else if (transaction.operationType === 'securities_tax_debt_settlement' && transaction.flow === 'OUTGOING') {
       category = 'sales'; kind = 'settlement'; groupId = transaction.transaction_id;
     } else continue;
+    if (excludeCryptoSaleTax && (isCryptoSale(transaction) || isCryptoSale(original))) continue;
+    const time = Date.parse(transaction.credited_at);
+    if (kind === 'refund' && category !== 'dividends' && cryptoSaleTimes.some(saleTime =>
+      time >= saleTime && time - saleTime <= CRYPTO_SALE_REFUND_WINDOW)) continue;
     const amountCents = cents(transaction.asset_amount?.value) * (kind === 'refund' ? -1 : 1);
     const parent = kind === 'refund' && original?.transaction_type === 'tax' ? original : transaction;
     const assetTransaction = (operations.find(o => (o.transactions || []).some(t => t.transaction_id === parent.transaction_id))?.transactions || []).find(t => t.asset_id);

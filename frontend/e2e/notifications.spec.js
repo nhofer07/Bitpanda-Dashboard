@@ -1,0 +1,53 @@
+import { test, expect } from '@playwright/test';
+import { mockApp } from './fixtures.js';
+for (const width of [390, 1440]) test(`notification settings at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 });
+  await mockApp(page);
+  const state = { devices: { laptop: false, phone: false }, registered: { laptop: 0, phone: 0 }, alerts: [{ id: 'other-asset', kind: 'asset', assetKey: 'ETH', direction: 'above', threshold: 9000, enabled: true }], events: [], publicKey: 'test' };
+  await page.route('**/api/notifications', async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      if (body.action === 'devices') state.devices[body.device] = body.enabled;
+      if (body.action === 'remove') state.alerts = state.alerts.filter(alert => alert.id !== body.id);
+      if (body.action === 'add') state.alerts.push({ ...body, direction: body.threshold >= body.referenceValue ? 'above' : 'below', id: String(state.alerts.length), enabled: true });
+    }
+    await route.fulfill({ json: state });
+  });
+  await page.goto('/#settings');
+  const section = page.getByRole('region', { name: 'Benachrichtigungen' });
+  await expect(section.getByRole('heading', { name: 'Benachrichtigungen', exact: true })).toBeVisible();
+  await section.getByRole('checkbox', { name: /Handy/ }).click();
+  await expect(section.getByRole('checkbox', { name: /Handy/ })).toBeChecked();
+  await expect(section.getByRole('checkbox', { name: /Laptop/ })).not.toBeChecked();
+  await section.getByLabel('Betrag in EUR').fill('50000');
+  await section.getByRole('button', { name: 'Alarm hinzufügen' }).click();
+  await expect(section.getByText(/Ab 50[.\s]000 € · Aktiv/)).toBeVisible();
+  await section.getByLabel('Betrag in EUR').fill('4000');
+  await section.getByRole('button', { name: 'Alarm hinzufügen' }).click();
+  await expect(section.getByText(/Bis 4[.\s]000 € · Aktiv/)).toBeVisible();
+  await expect(section.getByLabel('Wert', { exact: true })).toHaveCount(0);
+  await expect(section.getByText(/9[.\s]000 € · Aktiv/)).toHaveCount(0);
+  await page.goto('/#assets');
+  const alarms = page.getByRole('region', { name: 'Kursalarme für Bitcoin', exact: true });
+  await expect(alarms).toBeVisible();
+  const chart = page.locator('#asset-market-chart');
+  expect(await chart.evaluate(chart => Boolean(chart.compareDocumentPosition(document.querySelector('#asset-price-alerts')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(alarms.getByText(/Ab 50[.\s]000 € · Aktiv/)).toHaveCount(0);
+  await expect(alarms.getByText(/9[.\s]000 € · Aktiv/)).toHaveCount(0);
+  await expect(alarms.getByLabel('Grenze', { exact: true })).toHaveCount(0);
+  await alarms.getByLabel('Betrag in EUR').fill('25000,50');
+  await alarms.getByRole('button', { name: 'Alarm hinzufügen' }).click();
+  await expect(alarms.getByText(/Bis 25[.\s]000,5 € · Aktiv/)).toBeVisible();
+  expect(state.alerts.at(-1).assetKey).toBe('BTC');
+  expect(state.alerts.at(-1).direction).toBe('below');
+  await alarms.getByLabel('Betrag in EUR').fill('35000');
+  await alarms.getByRole('button', { name: 'Alarm hinzufügen' }).click();
+  await expect(alarms.getByText(/Ab 35[.\s]000 € · Aktiv/)).toBeVisible();
+  expect(state.alerts.at(-1).direction).toBe('above');
+  await page.reload();
+  await expect(alarms.getByText(/Bis 25[.\s]000,5 € · Aktiv/)).toBeVisible();
+  await alarms.locator('.notification-row').filter({ hasText: /Bis 25[.\s]000,5/ }).getByRole('button', { name: 'Entfernen' }).click();
+  await expect(alarms.getByText(/Bis 25[.\s]000,5 € · Aktiv/)).toHaveCount(0);
+  expect(state.alerts.some(alert => alert.assetKey === 'ETH')).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

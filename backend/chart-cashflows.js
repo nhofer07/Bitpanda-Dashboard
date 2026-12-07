@@ -20,6 +20,39 @@ export function cashflowsInRange(cashflows, start, end) {
   return cashflows.filter(item => item.time >= start && item.time <= end);
 }
 
+// Transaction timestamps and wallet balances can settle in different refreshes.
+// Move only the calculation timestamp when a nearby observed step independently
+// matches the booking. Keep the original timestamp for the tooltip and ledger.
+export function snapshotCashflows(points, cashflows) {
+  const used = new Set();
+  let pendingFrom = Infinity;
+  const calculation = cashflows.map(flow => {
+    const tolerance = Math.min(Math.max(2, Math.abs(flow.signedAmount) * .02), Math.abs(flow.signedAmount) * .1);
+    const candidates = points.slice(1).flatMap((point, offset) => {
+      const previous = points[offset];
+      const error = Math.abs(point.value - previous.value - flow.signedAmount);
+      if (used.has(point.time) || point.reconstructed || previous.reconstructed
+          || point.time - previous.time > 10 * 60_000
+          || Math.abs(point.time - flow.time) > 30 * 60_000
+          || error > tolerance) return [];
+      return [{ time: point.time, error }];
+    }).sort((a, b) => a.error - b.error || Math.abs(a.time - flow.time) - Math.abs(b.time - flow.time));
+    if (!candidates.length) {
+      // A booked transfer whose balance update is still missing must not
+      // create a live spike. Reveal those observations on a later refresh.
+      const first = points[0], last = points.at(-1);
+      if (first && flow.time > first.time && flow.time <= last.time
+          && last.time - flow.time <= 30 * 60_000
+          && Math.abs(flow.signedAmount) > Math.max(25, first.value * .01)) pendingFrom = Math.min(pendingFrom, flow.time);
+      return flow;
+    }
+    const time = candidates[0].time;
+    used.add(time);
+    return { ...flow, time, bookingTime: flow.time };
+  });
+  return { calculation, pendingFrom, markers: calculation.map(flow => ({ ...flow, chartTime: flow.time, time: flow.bookingTime ?? flow.time })) };
+}
+
 // Remove cashflows from the curve while retaining each recorded portfolio value.
 export function cashflowAdjustedPoints(points, cashflows) {
   if (!points.length) return [];

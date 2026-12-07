@@ -1,0 +1,31 @@
+import { test, expect } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { mockApp, visualFixture } from './fixtures.js';
+for (const width of [390,1440]) test(`follow-up purchase computes average from euro or shares (${width}px)`,async({page})=>{
+ await page.setViewportSize({width,height:1000});const state=await mockApp(page,visualFixture());await page.goto('/#calculator');
+ await page.locator('.asset-search-item').filter({hasText:'Microsoft'}).click();
+ if (width <= 760) await page.locator('.mobile-disclosure > summary').filter({hasText:'Nachkauf simulieren'}).click();
+ const preview=page.getByRole('region',{name:'Nachkauf simulieren',exact:true});
+ const average=preview.locator('.metric-card').filter({has:page.getByText('Neuer Ø Kaufpreis',{exact:true})});
+ await preview.getByLabel('Kaufpreis pro Anteil (€)',{exact:true}).fill('200');
+ await preview.getByLabel('Nachkaufbetrag inkl. Gebühr (€)',{exact:true}).fill('2000');
+ await expect(average).toContainText('300,00 €');await expect(preview).toContainText('Davon neu: 10');
+ await preview.getByRole('button',{name:'Anteile',exact:true}).click();await expect(preview.getByLabel('Zusätzliche Anteile',{exact:true})).toHaveValue('10');
+ await preview.getByLabel('Zusätzliche Anteile',{exact:true}).fill('20');await expect(average).toContainText('275,00 €');
+ await preview.getByLabel('Kaufgebühr (€)',{exact:true}).fill('20');await expect(average).toContainText('275,50 €');
+ await preview.getByRole('button',{name:'Eurobetrag',exact:true}).click();await expect(preview.getByLabel('Nachkaufbetrag inkl. Gebühr (€)',{exact:true})).toHaveValue('4020');
+ await page.reload();if(width<=760) await page.locator('.mobile-disclosure > summary').filter({hasText:'Nachkauf simulieren'}).click();await expect(average).toContainText('275,50 €');
+ await expect(page.getByLabel('Anteile',{exact:true})).toHaveValue('20');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(await preview.locator('.average-cost-results').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(width<=600?1:3);
+ await mkdir('../artifacts/ui-review',{recursive:true});await preview.screenshot({path:`../artifacts/ui-review/average-cost-${width}.png`});
+ await page.getByRole('button',{name:'Suche zurücksetzen',exact:true}).click();await page.locator('.asset-search-item').filter({hasText:'Bitcoin'}).click();
+ await expect(preview.getByLabel('Nachkaufbetrag inkl. Gebühr (€)',{exact:true})).toHaveValue('');await expect(preview.getByLabel('Kaufpreis pro Anteil (€)',{exact:true})).toHaveValue('30000');
+ expect(state.accepted).toBe(0);expect(state.quotes).toBe(0);
+});
+test('invalid follow-up amounts never show a fabricated average',async({page})=>{
+ await mockApp(page,visualFixture());await page.goto('/#calculator');await page.locator('.asset-search-item').filter({hasText:'Microsoft'}).click();
+ const preview=page.getByRole('region',{name:'Nachkauf simulieren'});
+ await preview.getByLabel('Nachkaufbetrag inkl. Gebühr (€)',{exact:true}).fill('10');await preview.getByLabel('Kaufgebühr (€)',{exact:true}).fill('10');
+ await expect(preview.locator('.average-cost-results')).toHaveCount(0);await expect(preview).toContainText('Bitte prüfe deine Eingaben');
+});

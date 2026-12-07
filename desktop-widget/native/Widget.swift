@@ -20,12 +20,27 @@ struct PortfolioProvider: TimelineProvider {
     var body: some Widget {
         BitpandaPortfolioWidget()
         BitpandaDailyGainWidget()
+        BitpandaDailyChartWidget()
+    }
+}
+
+struct BitpandaDailyChartWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind:"BitpandaDailyChart",provider:PortfolioProvider()) { entry in
+            DailyGainCard(state:entry.state.portfolioChartState,chartFirst:true)
+                .containerBackground(for:.widget){Color(red:0.07,green:0.14,blue:0.12)}
+                .environment(\.colorScheme,.dark)
+                .widgetURL(URL(string:"bitpandawidget://settings"))
+        }
+        .configurationDisplayName("Bitpanda Tageschart")
+        .description("Großer Portfolio-Tageschart mit bereinigtem Tagesergebnis in Euro und Prozent.")
+        .supportedFamilies([.systemSmall,.systemMedium])
     }
 }
 struct BitpandaPortfolioWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind:widgetKind,provider:PortfolioProvider()) { entry in
-            PortfolioCard(state:entry.state)
+            PortfolioCard(state:entry.state.portfolioChartState)
                 .containerBackground(for:.widget){Color(red:0.07,green:0.14,blue:0.12)}
                 .environment(\.colorScheme,.dark)
                 .widgetURL(URL(string:"bitpandawidget://settings"))
@@ -39,13 +54,13 @@ struct BitpandaPortfolioWidget: Widget {
 struct BitpandaDailyGainWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind:dailyGainWidgetKind,provider:PortfolioProvider()) { entry in
-            DailyGainCard(state:entry.state)
+            DailyGainCard(state:entry.state.portfolioChartState)
                 .containerBackground(for:.widget){Color(red:0.07,green:0.14,blue:0.12)}
                 .environment(\.colorScheme,.dark)
                 .widgetURL(URL(string:"bitpandawidget://settings"))
         }
         .configurationDisplayName("Bitpanda Tagesgewinn")
-        .description("Dein heutiger Gewinn oder Verlust ab 00:00 Uhr in Wien, bereinigt um Zahlungsbewegungen.")
+        .description("Dein bereinigter Gewinn oder Verlust ab heute 00:00 Uhr in Wien mit den Bitpanda-Messpunkten des Dashboards.")
         .supportedFamilies([.systemSmall,.systemMedium])
     }
 }

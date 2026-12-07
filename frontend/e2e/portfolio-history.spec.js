@@ -5,16 +5,17 @@ function history(range='1d', end=4150) {
   const snapshots=[{createdAt:'2026-10-25T13:00:00Z',totalValue:4000},{createdAt:at(10),totalValue:5100},{createdAt:at(11),totalValue:end},{createdAt:at(12),totalValue:end}];
   return {available:true,timeframe:frames[range],currency:'EUR',snapshots,reportedReturnPercent:3.75,firstPointAt:snapshots[0].createdAt,lastPointAt:snapshots.at(-1).createdAt,loadedAt:at(12),stale:false};
 }
-for (const width of [390,1440]) test(`official history and cashflow controls (${width}px)`, async ({ page }) => {
+for (const width of [390,1440]) test(`official month history and cashflow controls (${width}px)`, async ({ page }) => {
   await page.setViewportSize({width,height:1000});
   const state=await mockApp(page); state.dashboard.portfolio.totalValue=99999;
-  await page.route('**/api/portfolio-history*',route=>route.fulfill({json:history()}));
+  await page.route('**/api/portfolio-history*',route=>route.fulfill({json:history(new URL(route.request().url()).searchParams.get('range') || '1d')}));
   await page.goto('/'); const chart=page.locator('.portfolio-value-card');
+  await chart.getByRole('button',{name:'1 Monat',exact:true}).click();
   await expect(chart.locator('.chart-context .data-quality')).toHaveText('Bitpanda');
   await expect(chart.locator('.portfolio-chart-slider')).toHaveAttribute('max','3');
   await expect(chart.locator('.portfolio-chart-axis')).toContainText('25.10.26');
   await expect(chart.locator('.portfolio-chart-selection strong')).toHaveText('4.150,00 €');
-  await expect(chart.locator('.portfolio-period-performance')).toContainText('+3,75 %');
+  await expect(chart.locator('.portfolio-bitpanda-return')).toContainText('+3,75 %');
   await expect(chart.locator('.portfolio-period-performance')).toContainText('Bereinigt +150,00 €');
   const adjusted=await chart.locator('polyline').getAttribute('points');
   await chart.getByRole('button',{name:'Tatsächliche Werte anzeigen'}).click();
@@ -55,7 +56,9 @@ test('API failure uses an honest local fallback and saved history remains access
   await mockApp(page);
   await page.route('**/api/portfolio-history*',route=>route.fulfill({status:503,json:{error:'offline'}}));
   await page.goto('/');const chart=page.locator('.portfolio-value-card');
-  await expect(chart.locator('.portfolio-history-status')).toContainText('gespeicherte Kontostände');
+  await expect(chart.locator('.portfolio-history-status')).toContainText('Bitpanda konnte den Portfolioverlauf nicht laden.');
+  await expect(chart.locator('.portfolio-value-chart')).toHaveCount(0);
+  await chart.getByRole('button',{name:'Gespeichert',exact:true}).click();
   await expect(chart.locator('.chart-context .data-quality')).toHaveText('Gespeicherter Verlauf');
   await chart.getByRole('button',{name:'Buchungen anzeigen'}).click();
   await expect(chart.locator('.portfolio-cashflow-dot')).toHaveCount(2);
@@ -92,13 +95,14 @@ test('month comparison and confirmed correction preserve the original', async ({
   });
   await page.goto('/');const chart=page.locator('.portfolio-value-card');
   await chart.getByRole('button',{name:'1 Monat',exact:true}).click();
-  await expect(chart.locator('.portfolio-history-corrections summary')).toContainText('1 Bitpanda-Messpunkt');
+  await expect(chart.locator('.portfolio-history-corrections summary')).toContainText('Korrigierte Messwerte · 1');
   await chart.locator('.portfolio-history-corrections summary').click();
   await expect(chart.locator('.portfolio-history-corrections')).toContainText('3.521,00 €');
   await expect(chart.locator('.portfolio-history-corrections')).toContainText('3.315,00 €');
   await expect(chart.locator('.portfolio-chart-y-labels')).not.toContainText('3.521');
   await expect(chart.locator('.portfolio-period-performance')).not.toContainText('Rendite · Bitpanda');
-  await expect(chart.locator('.portfolio-history-comparison summary')).toContainText('0 Abweichungen');
+  await chart.locator('.portfolio-history-comparison summary').click();
+  await expect(chart.locator('.portfolio-history-comparison')).toContainText('0 Abweichungen');
 });
 
 for (const width of [390, 1440]) test(`period switches never flash saved snapshots (${width}px)`, async ({page}) => {
@@ -122,7 +126,7 @@ for (const width of [390, 1440]) test(`period switches never flash saved snapsho
     window.chartObserver=new MutationObserver(record);
     window.chartObserver.observe(document.querySelector('.portfolio-value-card'),{subtree:true,childList:true,attributes:true,characterData:true});record();
   });
-  for(const [range,label] of [['1d','1 Tag'],['1w','1 Woche'],['1m','1 Monat'],['6m','6 Monate'],['1y','1 Jahr']]) {
+  for(const [range,label] of [['1d','Heute'],['1w','1 Woche'],['1m','1 Monat'],['6m','6 Monate'],['1y','1 Jahr']]) {
     if(range!=='1d') await chart.getByRole('button',{name:label,exact:true}).click();
     await expect.poll(()=>pending.get(range)?.length||0).toBeGreaterThan(0);
     await expect(chart.locator('.portfolio-chart-pending')).toBeVisible();
@@ -154,25 +158,115 @@ for (const width of [390, 1440]) test(`period switches never flash saved snapsho
   await expect(chart.locator('polyline')).toBeVisible();
   await chart.getByRole('button',{name:'5 Jahre',exact:true}).click();
   await expect(chart.locator('.chart-context .data-quality')).toHaveText('Gespeicherter Verlauf');
-  await chart.getByRole('button',{name:'1 Tag',exact:true}).click();
+  await chart.getByRole('button',{name:'Heute',exact:true}).click();
   await expect(chart.locator('.chart-context .data-quality')).toHaveText('Bitpanda');
   await expect(chart.locator('.portfolio-chart-pending')).toHaveCount(0);
+});
+
+test('a six-hour month outlier uses the matching week close or stays out of the chart', async ({ page }) => {
+  const state = await mockApp(page);
+  state.dashboard.snapshots = [];
+  state.dashboard.dailyOpenings = {};
+  state.dashboard.transactions = [];
+  const start = Date.parse('2026-12-03T00:00:00Z');
+  const hour = 3_600_000;
+  const snapshots = (values, interval) => values.map((totalValue, index) => ({
+    createdAt: new Date(start + interval * index).toISOString(),
+    totalValue
+  }));
+  const month = snapshots([3966, 3560, 3994, 3984], 6 * hour);
+  const week = snapshots([4000, 3980, 3960, 3930, 3935, 3966, 3970, 3969, 3960, 3929, 3932, 3920, 3905, 3937], hour);
+  let weekRequest;
+  await page.route('**/api/portfolio-history?range=*', route => {
+    const range = new URL(route.request().url()).searchParams.get('range');
+    if (range === '1w') { weekRequest = route; return; }
+    return route.fulfill({ json: range === '1m' ? { ...history(range), snapshots: month, loadedAt: '2026-12-07T09:00:00Z' } : history(range) });
+  });
+  await page.goto('/');
+  const chart = page.locator('.portfolio-value-card');
+  await chart.getByRole('button', { name: '1 Monat', exact: true }).click();
+  await chart.getByRole('button', { name: 'Tatsächliche Werte anzeigen' }).click();
+  const notice = chart.locator('.portfolio-history-audit');
+  await notice.locator('summary').click();
+  await expect(notice).toContainText('03.12.26, 07:00');
+  await expect(chart.locator('.portfolio-chart-gap')).toHaveCount(1);
+  await expect(chart.locator('.portfolio-chart-y-labels')).not.toContainText('3.560,00 €');
+  await expect(chart.locator('.portfolio-bitpanda-return')).toHaveCount(0);
+  await notice.getByRole('button', { name: 'Auffällige Originalpunkte trotzdem anzeigen' }).click();
+  await expect(chart.locator('.portfolio-chart-y-labels')).toContainText('3.560,00 €');
+
+  await expect.poll(() => Boolean(weekRequest)).toBe(true);
+  await weekRequest.fulfill({ json: { ...history('1w'), snapshots: week, loadedAt: '2026-12-07T09:00:00Z' } });
+  await expect(notice).toHaveCount(0);
+  await expect(chart.locator('.portfolio-chart-gap')).toHaveCount(0);
+  await expect(chart.locator('.portfolio-history-comparison')).toContainText('1 Stunden-Schlusswert aus dem Wochenverlauf');
+  await chart.locator('.portfolio-chart-slider').fill('1');
+  await expect(chart.locator('.portfolio-chart-selection')).toContainText('03.12.26, 07:00');
+  await expect(chart.locator('.portfolio-chart-selection strong')).toHaveText('3.920,00 €');
 });
 
 test('yearly isolated spikes stay out of extrema while the remaining curve stays continuous', async ({ page }) => {
   await mockApp(page); let confirmed = false;
   const snapshots = [3400, 3390, 4700, 3410, 3420].map((totalValue, i) => ({ createdAt: new Date(Date.parse('2026-01-01T00:00:00Z') + i * 2 * 86400000).toISOString(), totalValue }));
   await page.route('**/api/portfolio-history*', route => { const range = new URL(route.request().url()).searchParams.get('range'); return route.fulfill({ json: range === '1y' ? { ...history('1y'), snapshots, firstPointAt: snapshots[0].createdAt, lastPointAt: snapshots.at(-1).createdAt } : history(range) }); });
-  await page.route('**/api/portfolio-history-audit*', route => route.fulfill({ json: confirmed ? { pending: false, checks: [{ time: Date.parse(snapshots[2].createdAt), status: 'confirmed', reconstructedValue: 4700 }] } : { pending: true, checks: [] } }));
+  await page.route('**/api/portfolio-history-audit*', route => route.fulfill({ json: confirmed ? { pending: false, checks: [{ time: Date.parse(snapshots[2].createdAt), status: 'confirmed', originalValue:4700, reconstructedValue: 4700 }] } : { pending: true, checks: [] } }));
   await page.goto('/'); const chart = page.locator('.portfolio-value-card');
   await chart.getByRole('button', { name: 'Tatsächliche Werte anzeigen' }).click();
   await chart.getByRole('button', { name: '1 Jahr', exact: true }).click();
-  await expect(chart.locator('.portfolio-history-audit')).toContainText('bis zur Bestätigung ausgeblendet');
+  await expect(chart.locator('.portfolio-history-audit')).toContainText('Auffällige Messwerte');
   await expect(chart.locator('.portfolio-chart-y-labels')).not.toContainText('4.700');
-  await expect(chart.locator('polyline')).toHaveCount(1);
-  await expect(chart.locator('.portfolio-chart-gap')).toHaveCount(0);
-  expect((await chart.locator('polyline').getAttribute('points')).trim().split(/\s+/)).toHaveLength(4);
+  await expect(chart.locator('polyline')).toHaveCount(2);
+  await expect(chart.locator('.portfolio-chart-gap')).toHaveCount(1);
+  expect(await chart.locator('polyline').evaluateAll(lines => lines.reduce((count, line) => count + line.getAttribute('points').trim().split(/\s+/).length, 0))).toBe(4);
   const top = await chart.locator('.portfolio-history-audit').boundingBox(), plot = await chart.locator('.portfolio-chart-wrap').boundingBox(); expect(top.y).toBeGreaterThan(plot.y);
   confirmed = true; await page.clock.fastForward(4100);
   await expect(chart.locator('.portfolio-history-audit')).toHaveCount(0); await expect(chart.locator('.portfolio-chart-y-labels')).toContainText('4.700');
+});
+
+test('six-month reported return stays separate from a negative euro result',async({page})=>{
+ await mockApp(page);
+ await page.route('**/api/portfolio-history*',route=>{
+  const range=new URL(route.request().url()).searchParams.get('range');
+  return route.fulfill({json:{...history(range,3692),reportedReturnPercent:20.99}});
+ });
+ await page.goto('/'); const chart=page.locator('.portfolio-value-card');
+ await chart.getByRole('button',{name:'6 Monate',exact:true}).click();
+ const performance=chart.locator('.portfolio-period-performance');
+ await expect(performance).toContainText('-308,00 €');
+ await expect(performance).toHaveClass(/negative/);
+ await expect(performance).not.toContainText('+20,99 %');
+ await expect(chart.locator('.portfolio-bitpanda-return')).toContainText('+20,99 %');
+});
+
+test('September 1 uses the daily close in year and total despite a nearby deposit', async ({page}) => {
+  const state=await mockApp(page);
+  state.dashboard.transactions=[{id:'september-deposit',attributes:{type:'deposit',in_or_out:'incoming',amount:'550',status:'finished',time:{date_iso8601:'2026-09-03T08:00:00Z'}}}];
+  state.dashboard.snapshots=[]; state.dashboard.dailyOpenings={};
+  const base=Date.parse('2026-08-30T00:00Z'),day=86400000;
+  const coarse=[2960.17,3644.14,3562.18,3568.61].map((totalValue,i)=>({createdAt:new Date(base+i*2*day).toISOString(),totalValue}));
+  const fine=[2960.17,2960.17,2945.06,2968.64,3544.10,3562.18,3567.92,3567.92,3563.82].map((totalValue,i)=>({createdAt:new Date(base+i*day).toISOString(),totalValue}));
+  await page.route('**/api/portfolio-history*',route=>{
+    const range=new URL(route.request().url()).searchParams.get('range'),snapshots=range==='6m'?fine:coarse;
+    return route.fulfill({json:{...history(range==='total'?'1y':range),snapshots,firstPointAt:snapshots[0].createdAt,lastPointAt:snapshots.at(-1).createdAt}});
+  });
+  await page.route('**/api/portfolio-history-audit*',route=>route.fulfill({json:{pending:false,checks:[],summary:{total:3,confirmed:2,contradicted:0,unverified:1,activity:{purchases:4,sales:2,fees:3,taxes:1,balanceDifferences:0}}}}));
+  await page.goto('/');const chart=page.locator('.portfolio-value-card');
+  await chart.getByRole('button',{name:'1 Jahr',exact:true}).click();
+  await chart.getByRole('button',{name:'Tatsächliche Werte anzeigen'}).click();
+  for(const [label,index]of [['1 Jahr',1],['Gesamt',2]]) {
+    await chart.getByRole('button',{name:label,exact:true}).click();
+    await expect(chart.locator('.portfolio-history-comparison')).toContainText('Tages-Schlusswerte aus 6 Monaten');
+    await expect(chart.locator('.portfolio-booking-audit')).toContainText('3 Schlusswerte geprüft');
+    await chart.locator('.portfolio-chart-slider').fill(String(index));
+    await expect(chart.locator('.portfolio-chart-selection strong')).toHaveText('2.968,64 €');
+    await expect(chart.locator('.portfolio-chart-selection')).toContainText('01.09.26');
+    const infoToggle = label === 'Gesamt'
+      ? chart.locator('.portfolio-total-info > summary')
+      : chart.locator('.portfolio-history-comparison > summary');
+    if (label === 'Gesamt') await expect(chart.locator('details')).toHaveCount(1);
+    await infoToggle.click();
+    await expect(chart.locator('.portfolio-history-comparison')).toContainText('3.644,14 €');
+    await expect(chart.locator('.portfolio-history-comparison')).toContainText('Tages-Schlusswerte aus 6 Monaten');
+    await infoToggle.click();
+  }
 });

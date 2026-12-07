@@ -1,3 +1,5 @@
+import MobileDisclosure from "./MobileDisclosure.jsx";
+import AverageCostCalculator, { EMPTY_PURCHASE_SCENARIO } from "./AverageCostCalculator.jsx";
 import { formatCurrency, formatNumber, formatPercent } from "./formatters.js";
 import PageIntro from "./PageIntro.jsx";
 import LoadingState from "./LoadingState.jsx";
@@ -20,7 +22,8 @@ const EMPTY_CALCULATOR_STATE = {
   basisPrice: "",
   currentPrice: "",
   targetProfit: "",
-  targetPriceInput: ""
+  targetPriceInput: "",
+  additionalPurchase: EMPTY_PURCHASE_SCENARIO
 };
 
 function readStoredCalculatorState() {
@@ -36,7 +39,13 @@ function readStoredCalculatorState() {
       basisPrice: String(stored.basisPrice || ""),
       currentPrice: String(stored.currentPrice || ""),
       targetProfit: String(stored.targetProfit || ""),
-      targetPriceInput: String(stored.targetPriceInput || "")
+      targetPriceInput: String(stored.targetPriceInput || ""),
+      additionalPurchase: {
+        mode: stored.additionalPurchase?.mode === "quantity" ? "quantity" : "eur",
+        input: String(stored.additionalPurchase?.input || ""),
+        price: stored.additionalPurchase?.price == null ? null : String(stored.additionalPurchase.price),
+        fee: String(stored.additionalPurchase?.fee ?? "0")
+      }
     };
   } catch {
     return EMPTY_CALCULATOR_STATE;
@@ -103,6 +112,8 @@ export default function TargetCalculator({ data, loading, error }) {
   const [targetProfit, setTargetProfit] = useState(storedCalculatorState.targetProfit);
   const [targetPriceInput, setTargetPriceInput] = useState(storedCalculatorState.targetPriceInput);
 
+  const [additionalPurchase, setAdditionalPurchase] = useState(storedCalculatorState.additionalPurchase);
+
   const selectedAsset = assets.find(asset => String(asset.assetKey) === String(selectedKey)) || null;
   const isTaxableAsset = !selectedAsset || (selectedAsset.category || "").toLowerCase() !== "crypto";
   const effectiveTaxRate = isTaxableAsset ? KEST_RATE : 0;
@@ -156,14 +167,16 @@ export default function TargetCalculator({ data, loading, error }) {
         basisPrice,
         currentPrice,
         targetProfit,
-        targetPriceInput
+        targetPriceInput,
+        additionalPurchase
       }));
     } catch {
       // Local storage only restores convenience state.
     }
-  }, [basisPrice, currentPrice, investmentAmount, quantity, query, selectedKey, targetPriceInput, targetProfit]);
+  }, [basisPrice, currentPrice, investmentAmount, quantity, query, selectedKey, targetPriceInput, targetProfit, additionalPurchase]);
 
   function selectAsset(asset) {
+    setAdditionalPurchase(EMPTY_PURCHASE_SCENARIO);
     const quantityValue = Number(asset.currentQuantity || 0);
     const selectedCurrentPrice = Number(asset.currentPrice || 0);
     const fallbackBasis = quantityValue > 0 ? Number(asset.costBasis || 0) / quantityValue : selectedCurrentPrice;
@@ -367,6 +380,10 @@ export default function TargetCalculator({ data, loading, error }) {
           </div>
         </section>
       </div>
+
+      <MobileDisclosure title="Nachkauf simulieren">
+      <AverageCostCalculator quantity={quantity} basisPrice={basisPrice} currentPrice={currentPrice} scenario={additionalPurchase} onChange={setAdditionalPurchase} />
+      </MobileDisclosure>
 
       <section className="stats-grid calculator-results">
         <Metric

@@ -16,3 +16,11 @@ test('realized fee breakdown excludes the purchase fees of unsold holdings', () 
   assert.equal(realizedTradingFees(asset), 3);
   assert.equal(asset.grossRealizedProfit - realizedTradingFees(asset) - asset.estimatedTax, asset.realizedProfit);
 });
+
+test('an unavailable open valuation never becomes a zero result', () => {
+  const asset = { realizedProfit: 12, unrealizedProfit: null };
+  assert.equal(getProfitValue(asset, 'realized'), 12);
+  assert.equal(getProfitValue(asset, 'unrealized'), null);
+  assert.equal(getProfitValue(asset, 'combined'), null);
+  assert.equal(getProfitValue({ realizedProfit: 0, unrealizedProfit: 0 }, 'combined'), 0);
+});

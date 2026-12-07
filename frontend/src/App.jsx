@@ -1,8 +1,10 @@
+import dashboardMark from "./favicon.svg";
+import AIAnalysisView from "./components/AIAnalysisView.jsx";
 import { subscribeDashboardUpdates } from "./components/dashboardEvents.js";
 import PageIntro from "./components/PageIntro.jsx";
 import { viewTitle, navigationGroup, VIEW_IDS } from "./components/navigationItems.js";
 import DataFreshness from "./components/DataFreshness.jsx";
-import { createLatestRequest } from "./components/dashboardRefresh.js";
+import { createLatestRequest, watchDashboardResume } from "./components/dashboardRefresh.js";
 import { createCashflowSync } from "./components/cashflowSync.js";
 import LoadingState from "./components/LoadingState.jsx";
 import PageDescription from "./components/PageDescription.jsx";
@@ -27,7 +29,7 @@ import MarketAnalysisView from "./components/MarketAnalysisView.jsx";
 import FusionView from "./components/FusionView.jsx";
 import InfoModal from "./components/InfoModal.jsx";
 import { readCashflowOverrides } from "./components/cashflowOverrides.js";
-import { readBrowserCredentials } from "./components/browserCredentials.js";
+import { readBrowserCredentials, clearBrowserCredentials } from "./components/browserCredentials.js";
 
 const APP_VIEW_STORAGE_KEY = "bitpanda-dashboard-active-view";
 const APP_ASSET_STORAGE_KEY = "bitpanda-dashboard-selected-asset";
@@ -61,7 +63,7 @@ export default function App() {
   const [infoOpen, setInfoOpen] = useState(false);
   const closeInfo = useCallback(() => setInfoOpen(false), []);
   const [search, setSearch] = useState("");
-  const [view, setView] = useState("split");
+  const [view, setView] = useState(() => window.matchMedia("(max-width: 760px)").matches ? "table" : "split");
   const [cashflowOverrides, setCashflowOverrides] = useState(readCashflowOverrides);
   const [loading, setLoading] = useState(true);
   const [dashboardLoading, setDashboardLoading] = useState(true);
@@ -71,7 +73,10 @@ export default function App() {
   const [refreshError, setRefreshError] = useState("");
   const latestRequest = useRef(createLatestRequest());
   const hasDashboard = useRef(false);
+  const dashboardAbort = useRef(null);
+  const pendingDashboardPoll = useRef(null);
   const configured = useRef(false);
+  const initializationStarted = useRef(false);
   const cashflowSync = useRef(null);
   if (!cashflowSync.current) cashflowSync.current = createCashflowSync({
     storage: { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
@@ -85,13 +90,15 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (initializationStarted.current) return;
+    initializationStarted.current = true;
     async function initialize() {
       try {
         let response = await fetch("/api/settings");
         let status = await response.json();
         if (!response.ok) throw new Error(status.error || "Einstellungen konnten nicht geladen werden.");
 
-        if (status.credentialsStorage === "memory" && (!status.bitpandaConfigured || !status.finnhubConfigured || !status.fusionConfigured)) {
+        if ((status.credentialsStorage === "memory" || status.credentialsMigrationNeeded) && (!status.bitpandaConfigured || !status.finnhubConfigured || !status.fusionConfigured)) {
           const stored = readBrowserCredentials();
           const credentials = {};
           if (!status.bitpandaConfigured && stored.bitpanda) credentials.bitpanda = stored.bitpanda;
@@ -103,6 +110,8 @@ export default function App() {
             if (!response.ok) throw new Error(status.error || "Gespeicherte Browser-Keys konnten nicht aktiviert werden.");
           }
         }
+
+        if (status.credentialsStorage === "encrypted") clearBrowserCredentials();
 
         if (!status.bitpandaConfigured) {
           setActiveView("settings"); setLoading(false); setDashboardLoading(false);
@@ -136,22 +145,20 @@ export default function App() {
       onFailed: () => { if (configured.current) { setRefreshing(false); setRefreshError("Automatische Aktualisierung fehlgeschlagen."); } }
     });
 
-    const loadLatestWhenVisible = () => {
-      if (configured.current && document.visibilityState === "visible") {
-        loadDashboardData({ silent: true, force: true });
-        loadSavedCashflowOverrides();
-      }
-    };
-    document.addEventListener("visibilitychange", loadLatestWhenVisible);
-    window.addEventListener("focus", loadLatestWhenVisible);
-    window.addEventListener("pageshow", loadLatestWhenVisible);
+    const stopResume = watchDashboardResume(() => {
+      if (!configured.current) return;
+      // The backend keeps refreshing while Safari is hidden. Show its saved
+      // result immediately; an outdated cache starts a background update.
+      loadDashboardData({ silent: true });
+      loadSavedCashflowOverrides();
+    });
 
     return () => {
       window.clearTimeout(refreshTimeout);
       stopUpdates();
-      document.removeEventListener("visibilitychange", loadLatestWhenVisible);
-      window.removeEventListener("focus", loadLatestWhenVisible);
-      window.removeEventListener("pageshow", loadLatestWhenVisible);
+      stopResume();
+      window.clearTimeout(pendingDashboardPoll.current);
+      dashboardAbort.current?.abort();
     };
   }, []);
 
@@ -186,12 +193,17 @@ export default function App() {
 
   async function loadDashboardData({ refresh = false, silent = false, force = false, feedback = true } = {}) {
     const token = latestRequest.current.begin();
+    window.clearTimeout(pendingDashboardPoll.current);
+    dashboardAbort.current?.abort();
+    const controller = new AbortController();
+    dashboardAbort.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
     let waitingForFresh = false;
     try {
       setRefreshing(true);
       if (!refresh && !silent) setDashboardLoading(true);
 
-      const response = await fetch(`/api/dashboard-data${refresh || force ? "?refresh=1" : ""}`);
+      const response = await fetch(`/api/dashboard-data${refresh || force ? "?refresh=1" : ""}`, { cache: "no-store", signal: controller.signal });
       const data = await response.json();
 
       if (!response.ok) {
@@ -213,12 +225,16 @@ export default function App() {
       return true;
     } catch (err) {
       if (!latestRequest.current.current(token)) return false;
-      setRefreshError(err.message);
+      const message = controller.signal.aborted ? "Dashboard-Abruf hat zu lange gedauert. Die Aktualisierung wird automatisch erneut versucht." : err.message;
+      setRefreshError(message);
       if (!hasDashboard.current) { setDashboardError(err.message); setLoading(false); setError(err.message); }
       if (refresh && feedback) notify(`Aktualisieren fehlgeschlagen: ${err.message}`, "error");
       return false;
     } finally {
+      window.clearTimeout(timeout);
       if (latestRequest.current.current(token)) {
+        dashboardAbort.current = null;
+        if (waitingForFresh) pendingDashboardPoll.current = window.setTimeout(() => loadDashboardData({ silent: true }), 1500);
         setDashboardLoading(false);
         setRefreshing(waitingForFresh);
       }
@@ -231,6 +247,13 @@ export default function App() {
     setSelectedAssetKey(item ? item.assetKey || item.symbol : assetOrKey);
     navigate("assets");
     setAssetNavigation({ target: options.target || "details" });
+  }
+
+  function openTradeAsset(assetOrKey) {
+    const item = typeof assetOrKey === "object" ? assetOrKey : null;
+    setSelectedAssetData(item);
+    setSelectedAssetKey(item ? item.assetKey || item.symbol : assetOrKey);
+    navigate("bitpanda");
   }
 
   function navigate(viewId) {
@@ -263,9 +286,10 @@ export default function App() {
 
   return (
     <div className="app-shell dashboard-shell">
+      <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Zum Inhalt springen</a>
       <header className="app-header">
         <div>
-          <span className="app-brand"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m4 17 6-7 4 4 6-9M14 5h6v6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg><span>Bitpanda <b>Dashboard</b></span></span>
+          <span className="app-brand"><img src={dashboardMark} alt="" width="36" height="36" /><span>Bitpanda <b>Dashboard</b></span></span>
           <h1 className="mobile-page-title">{viewTitle(activeView)}</h1>
         </div>
         <div className="header-controls">
@@ -295,12 +319,12 @@ export default function App() {
 
       <Navigation activeView={activeView} setActiveView={navigate} />
 
-      <main className="app-content" id="main-content">
+      <main className="app-content" id="main-content" tabIndex={-1}>
       <div className="page-heading"><div className="desktop-page-title"><span className="eyebrow">{activeView === "home" ? "Dein Überblick" : navigationGroup(activeView)?.label || "Verbindungen & Zugang"}</span><h1>{viewTitle(activeView)}</h1></div>
       <DataFreshness loadedAt={dashboardData?.loadedAt} error={refreshError} preview={dashboardData?.cache?.status === "local-preview"} refreshing={refreshing} onRefresh={() => loadDashboardData({ refresh: true })} />
       </div>
       {dashboardData?.cache?.status === "local-preview" && <div className="warning-box" role="status">{dashboardData.cache.warning} Datenstand: {new Date(dashboardData.loadedAt).toLocaleString("de-AT")}. <button className="secondary-button" onClick={() => navigate("settings")}>API-Key prüfen</button></div>}
-      {activeView === "settings" && <SettingsView onSaved={() => window.location.reload()} />}
+      {activeView === "settings" && <SettingsView dashboardData={dashboardData} onSaved={() => window.location.reload()} />}
       {activeView === "home" && (
         <PortfolioHome
           data={dashboardData}
@@ -313,7 +337,7 @@ export default function App() {
         />
       )}
 
-      {activeView === "assets" && <AssetsView data={dashboardData} loading={dashboardLoading} error={dashboardError} selectedAssetKey={selectedAssetKey} selectedAssetData={selectedAssetData} assetNavigation={assetNavigation} onSelectAsset={openAsset} onTradeCompleted={async () => { if (!await loadDashboardData({ refresh: true, feedback: false })) throw new Error("Bestände konnten nicht aktualisiert werden."); }} />}
+      {activeView === "assets" && <AssetsView data={dashboardData} loading={dashboardLoading} error={dashboardError} selectedAssetKey={selectedAssetKey} selectedAssetData={selectedAssetData} assetNavigation={assetNavigation} onSelectAsset={openAsset} onTradeAsset={openTradeAsset} />}
 
       {activeView === "overview" && <PeriodOverview cashflowOverrides={cashflowOverrides} />}
       {activeView === "calendar" && <PerformanceCalendar data={dashboardData} loading={dashboardLoading} error={dashboardError} cashflowOverrides={cashflowOverrides} />}
@@ -332,7 +356,9 @@ export default function App() {
       {activeView === "account" && <AccountDataView data={dashboardData} loading={dashboardLoading} error={dashboardError} onSelectAsset={openAsset} />}
       {activeView === "fees" && <FeesView data={dashboardData} loading={dashboardLoading} error={dashboardError} onSelectAsset={openAsset} />}
 
+      {activeView === "ai" && <AIAnalysisView data={dashboardData} loading={dashboardLoading} error={dashboardError} />}
       {activeView === "market" && <MarketAnalysisView dashboardData={dashboardData} loading={dashboardLoading} />}
+      {activeView === "bitpanda" && <AssetsView trading data={dashboardData} loading={dashboardLoading} error={dashboardError} selectedAssetKey={selectedAssetKey} selectedAssetData={selectedAssetData} onSelectAsset={openTradeAsset} onViewAsset={openAsset} onTradeCompleted={async () => { if (!await loadDashboardData({ refresh: true, feedback: false })) throw new Error("Bestände konnten nicht aktualisiert werden."); }} />}
       {activeView === "fusion" && <FusionView dashboardData={dashboardData} />}
 
       {activeView === "fiat" && (
@@ -378,9 +404,10 @@ export default function App() {
               </div>
 
               {view === "split" ? (
-                <SplitColumns transactions={visibleTransactions} overrides={cashflowOverrides} />
+                <SplitColumns key={search} transactions={visibleTransactions} overrides={cashflowOverrides} />
               ) : (
                 <TransactionsTable
+                  key={search}
                   transactions={visibleTransactions}
                   overrides={cashflowOverrides}
                   onChangeClassification={updateCashflowOverride}

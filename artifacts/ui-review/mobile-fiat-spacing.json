@@ -23,7 +23,7 @@
   {
     "container": "app-content",
     "before": "view-panel",
-    "after": "cashflow-columns",
+    "after": "table-card cashflow-table-card",
     "gap": 20,
     "expected": 20
   }

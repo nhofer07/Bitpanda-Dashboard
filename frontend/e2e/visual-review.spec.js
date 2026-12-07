@@ -61,7 +61,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 'mob
         return (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
       });
       expect(contrast).toBeGreaterThanOrEqual(4.5);
-      if (size.name === 'mobile' && group.items.length > 1) await expect(page.locator('#mobile-view')).toHaveValue(view);
+      if (size.name === 'mobile' && group.items.length > 1) await expect(page.getByRole('navigation', { name: `Mobile Unterseiten ${group.label}` }).getByRole('button', { name: viewTitle(view), exact: true })).toHaveAttribute('aria-current', 'page');
     }
     await noOverflow(page);
     await sectionSpacing(page, `${size.name}-${view}`);
@@ -95,7 +95,7 @@ test('all four mobile tabs open defaults and subpages remain reachable', async (
     await tabs.getByRole('button', { name: group.label, exact: true }).click();
     await expect(page.locator('.mobile-page-title')).toHaveText(group.items[0].label);
     for (const item of group.items) {
-      if (group.items.length > 1) await page.locator('#mobile-view').selectOption(item.id);
+      if (group.items.length > 1) await page.getByRole('navigation', { name: `Mobile Unterseiten ${group.label}` }).getByRole('button', { name: item.label, exact: true }).click();
       await expect(page.locator('.mobile-page-title')).toHaveText(item.label); await ready(page);
     }
     await tabs.getByRole('button', { name: group.label, exact: true }).click();
@@ -156,7 +156,7 @@ test('help, keyboard focus and view selection are operable', async ({ page }) =>
   await page.getByRole('navigation', { name: 'Mobile Navigation' }).getByRole('button', { name: 'Auswertungen', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.mobile-page-title')).toHaveText('Gewinne & Verluste');
-  await page.locator('#mobile-view').selectOption('fees');
+  await page.getByRole('navigation', { name: 'Mobile Unterseiten Auswertungen' }).getByRole('button', { name: 'Gebühren', exact: true }).click();
   await expect(page.locator('.mobile-page-title')).toHaveText('Gebühren');
 });
 
@@ -170,16 +170,17 @@ test('quote review and Earn remain accessible without executing a transaction', 
     earnConfigs: { ok: true, data: [{ id: 'earn-btc', asset_id: 'btc', enabled: true, soldout: false, annual_percentage_rate: 3.2, mode: 'staking' }] },
     operations: { ok: true, data: [{ transactions: [{ asset_id: 'btc', wallet_id: 'wallet-btc' }] }] }
   } };
-  const state = await mockApp(page, fixture); await page.goto('/#assets'); await ready(page);
+  const state = await mockApp(page, fixture); await page.goto('/#bitpanda'); await ready(page);
   const panel = page.locator('.asset-actions');
   await expect(panel.getByRole('heading', { name: 'BTC zu Earn hinzufügen' })).toBeVisible();
   await expect(panel.getByLabel('Wallet', { exact: true })).toHaveValue('');
+  await panel.getByLabel('Aktion', { exact: true }).selectOption('SELL');
   await panel.getByLabel('Stückzahl', { exact: true }).fill('0.001');
   await panel.getByRole('button', { name: 'Bitpanda-Preis anfordern' }).click();
-  await expect(panel.getByRole('heading', { name: 'Kauf prüfen · BTC' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Verkauf prüfen · BTC' })).toBeVisible();
   await panel.screenshot({ path: path.join(output, 'state-quote-earn.png'), animations: 'disabled' });
   await page.clock.fastForward(31_000);
-  await expect(panel.getByRole('button', { name: 'Jetzt verbindlich kaufen' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Jetzt verbindlich verkaufen' })).toBeDisabled();
   await panel.screenshot({ path: path.join(output, 'state-expired-quote.png'), animations: 'disabled' });
   expect(state.accepted).toBe(0);
 });
@@ -234,3 +235,22 @@ test('asset search and chart keyboard controls remain usable', async ({ page }) 
   await page.locator('.asset-search-result').click();
   await expect(page.locator('#asset-market-chart')).toBeVisible();
 });
+
+for (const rising of [true, false]) {
+  test(`portfolio chart color follows ${rising ? 'gain' : 'loss'}`, async ({ page }) => {
+    const fixture = visualFixture();
+    if (!rising) {
+      fixture.dashboard.portfolio.totalValue = 22900;
+      fixture.dashboard.transactions = [];
+      for (const [index, snapshot] of fixture.dashboard.snapshots.slice(-4).entries()) snapshot.totalValue = 24000 - index * 350;
+    }
+    await mockApp(page, fixture);
+    await page.goto('/#home');
+    const chart = page.locator('.portfolio-value-chart');
+    const tone = rising ? 'positive' : 'negative';
+    const color = rising ? 'rgb(101, 217, 161)' : 'rgb(255, 157, 168)';
+    await expect(chart.locator(`.portfolio-chart-line.${tone}-line`).first()).toHaveCSS('stroke', color);
+    await expect(chart.locator(`.portfolio-chart-dot.${tone}`).last()).toHaveCSS('stroke', color);
+    await expect(page.locator(`.portfolio-period-performance.${tone} > i`)).toHaveCSS('background-color', color);
+  });
+}

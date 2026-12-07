@@ -4,7 +4,18 @@ export function subscribeDashboardUpdates(update, { onRefreshing = () => {}, onF
   if (!EventSourceClass) return () => {};
   const source = new EventSourceClass('/api/dashboard-events');
   source.addEventListener('ready', update);
-  source.addEventListener('dashboard', update);
+  let loadedAt;
+  const onDashboard = event => {
+    try { loadedAt = JSON.parse(event.data).loadedAt; } catch { /* Older servers. */ }
+    update(event);
+  };
+  source.addEventListener('dashboard', onDashboard);
+  source.addEventListener('heartbeat', event => {
+    try {
+      const latest = JSON.parse(event.data).loadedAt;
+      if (latest && latest !== loadedAt) { loadedAt = latest; update(event); }
+    } catch { /* A malformed heartbeat must not interrupt normal polling. */ }
+  });
   source.addEventListener('refreshing', onRefreshing);
   source.addEventListener('refresh-failed', onFailed);
   return () => source.close();

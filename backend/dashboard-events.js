@@ -2,6 +2,7 @@
 // Send a timestamp, never account data; clients fetch through normal auth again.
 export function createDashboardEvents() {
   const clients = new Set();
+  let latestLoadedAt = null;
   function attach(req, res, authorized) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.flushHeaders?.();
@@ -9,7 +10,7 @@ export function createDashboardEvents() {
     const close = () => { clearInterval(timer); clients.delete(client); };
     client.close = () => { close(); res.end(); };
     const timer = setInterval(() => {
-      if (!authorized() || res.destroyed || !res.write(': keep-alive\n\n')) client.close();
+      if (!authorized() || res.destroyed || !res.write(`event: heartbeat\ndata: ${JSON.stringify({ loadedAt: latestLoadedAt })}\n\n`)) client.close();
     }, 25_000);
     timer.unref?.();
     req.on('close', close);
@@ -24,10 +25,10 @@ export function createDashboardEvents() {
     }
   }
   function publish(loadedAt) {
-    if (Number.isFinite(Date.parse(loadedAt))) broadcast('dashboard', { loadedAt });
+    if (Number.isFinite(Date.parse(loadedAt))) { latestLoadedAt = loadedAt; broadcast('dashboard', { loadedAt }); }
   }
   const refreshing = () => broadcast('refreshing');
   const failed = () => broadcast('refresh-failed');
-  function clear() { for (const client of clients) client.close(); }
+  function clear() { latestLoadedAt = null; for (const client of clients) client.close(); }
   return { attach, publish, refreshing, failed, clear };
 }

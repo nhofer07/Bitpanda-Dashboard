@@ -1,4 +1,8 @@
+import MobileDisclosure from "./MobileDisclosure.jsx";
+import { marketPriceDomain, marketTimeFraction } from "./marketChartScale.js";
+import useMarketWatchlist from "./useMarketWatchlist.js";
 import AdaptiveTable from "./AdaptiveTable.jsx";
+import SectionShortcuts from "./SectionShortcuts.jsx";
 import { formatPrice, formatCurrency, formatNumber, formatPercent } from "./formatters.js";
 import DataQuality from "./DataQuality.jsx";
 import { positionDayChange as calculatePositionDayChange, usablePositionDayHistory } from "./positionDayChange.js";
@@ -8,7 +12,7 @@ import { buildCashflowTotals } from "./helpers.js";
 import useMarketHistoryRefresh from "./useMarketHistoryRefresh.js";
 import { loadMarketHistorySnapshot, marketDateLabel } from "./marketHistory.js";
 import PortfolioValueChart from "./PortfolioValueChart.jsx";
-import { readMarketWatchlist, writeMarketWatchlist } from "./marketWatchlist.js";
+import { writeMarketWatchlist } from "./marketWatchlist.js";
 
 
 function assetTitle(asset) {
@@ -46,8 +50,9 @@ function allocationColor(category) {
 
 export default function PortfolioHome({ data, loading, error, onSelectAsset, cashflowOverrides = {} }) {
   const positionsRef = useRef(null);
-  const [watchlist, setWatchlist] = useState(readMarketWatchlist);
+  const [watchlist, setWatchlist] = useMarketWatchlist();
   const [selectedPositionCategory, setSelectedPositionCategory] = useState("all");
+  const [expandedPositionCategory, setExpandedPositionCategory] = useState(null);
   const portfolio = data?.portfolio || {};
   const liquidBalance = portfolio.liquidBalance || {};
   const positions = data?.openPositions || [];
@@ -130,6 +135,13 @@ export default function PortfolioHome({ data, loading, error, onSelectAsset, cas
 
       </section>
 
+      <SectionShortcuts label="Bereiche im Cockpit" items={[{ id: "portfolio-development", label: "Entwicklung" }, { id: "open-positions", label: "Positionen" }, { id: "portfolio-allocation", label: "Verteilung" }]} />
+
+      {data?.portfolioHistoryWarning && !data?.portfolioApiHistory?.available && <div className="warning-box" role="status">Chart-Aufzeichnung pausiert: {data.portfolioHistoryWarning} Der Verlauf zeigt die zuletzt vollständig erfassten Werte.</div>}
+      <div id="portfolio-development" tabIndex={-1}>
+      <PortfolioValueChart dailyOpenings={data?.dailyOpenings} initialHistory={data?.portfolioApiHistory} snapshots={data?.snapshots} currentValue={data?.portfolioHistoryWarning ? undefined : portfolio.totalValue} loadedAt={data?.loadedAt} historyStartedAt={data?.portfolioHistoryStartedAt} transactions={data?.transactions} cashflowOverrides={cashflowOverrides} />
+      </div>
+
       <div className="stats-grid portfolio-stats">
         <Metric title="Marktwert der Positionen" value={formatCurrency(portfolio.investedValue)} featured />
         <Metric
@@ -139,6 +151,7 @@ export default function PortfolioHome({ data, loading, error, onSelectAsset, cas
           tone={accountReturn >= 0 ? "positive" : "negative"}
           featured
         />
+        <MobileDisclosure title="Weitere Kennzahlen" className="portfolio-extra-metrics"><div className="stats-grid portfolio-secondary-metrics">
         <Metric
           title="Unrealisierter Gewinn / Verlust"
           value={formatCurrency(portfolio.unrealizedProfit)} quality={portfolio.unrealizedProfit == null ? "unknown" : "calculated"}
@@ -148,6 +161,7 @@ export default function PortfolioHome({ data, loading, error, onSelectAsset, cas
         <Metric title="Netto-Einzahlungen" value={formatCurrency(adjustedFiatNet)} />
         <Metric title="Dividenden" value={formatCurrency(portfolio.dividends)} quality={portfolio.dividends == null ? "unknown" : "reported"} />
         <Metric title="Bezahlte KESt aus Verkäufen" value={data?.paidTax?.available ? formatCurrency(data.paidTax.salesPaid) : "Nicht verfügbar"} secondary="Alle Jahre · nach Erstattungen" quality={data?.paidTax?.available ? "reported" : "unknown"} />
+        </div></MobileDisclosure>
       </div>
 
       <details className="portfolio-metric-help">
@@ -155,10 +169,38 @@ export default function PortfolioHome({ data, loading, error, onSelectAsset, cas
         <p>„Marktwert der Positionen“ ist der aktuelle Wert offener Positionen. „Unrealisierter Gewinn / Verlust“ ist aktueller Marktwert minus restliche Kostenbasis. „Fiat Netto“ ist Einzahlungen minus Auszahlungen (inklusive Ausgaben) minus Transfers auf andere Konten, gemäß deiner Buchungszuordnung. Rückerstattungen und ignorierte Buchungen sind darin nicht enthalten. „Ergebnis gegenüber Netto-Einzahlungen“ ist Gesamtwert minus Fiat Netto. Der Prozentwert bezieht sich auf die Netto-Einzahlungen; er ist keine zeitgewichtete Rendite.</p>
       </details>
 
-      {data?.portfolioHistoryWarning && !data?.portfolioApiHistory?.available && <div className="warning-box" role="status">Chart-Aufzeichnung pausiert: {data.portfolioHistoryWarning} Der Verlauf zeigt die zuletzt vollständig erfassten Werte.</div>}
-      <PortfolioValueChart initialHistory={data?.portfolioApiHistory} snapshots={data?.snapshots} currentValue={data?.portfolioHistoryWarning ? undefined : portfolio.totalValue} loadedAt={data?.loadedAt} historyStartedAt={data?.portfolioHistoryStartedAt} transactions={data?.transactions} cashflowOverrides={cashflowOverrides} />
 
-      <section className="table-card snapshot-card allocation-card">
+      <section id="open-positions" ref={positionsRef} tabIndex={-1} aria-label="Offene Positionen" className="table-card portfolio-positions-card portfolio-positions-target">
+        <div className="section-heading">
+          <h3>Offene Positionen</h3>
+          <span>{positions.length} Positionen</span>
+        </div>
+        <p className="portfolio-position-description">Marktwert und unrealisierte Ergebnisse auf einen Blick. Kostenbasis und weitere Kennzahlen findest du in den Positionsdetails.</p>
+        {positions.length > 0 && <div className="position-category-filters" role="group" aria-label="Offene Positionen nach Anlageklasse filtern">
+          {[{ key: "all", label: "Alle", positions }, ...positionGroups].map(group => (
+            <button key={group.key} type="button" className="secondary-button position-category-filter" aria-pressed={activePositionCategory === group.key} onClick={() => setSelectedPositionCategory(group.key)}>
+              {group.label} <span>{group.positions.length}</span>
+            </button>
+          ))}
+        </div>}
+        {(activePositionCategory === "all" ? [{ key: "all", label: "Alle Positionen", positions: [...positions].sort((a, b) => Number(b.currentValue || 0) - Number(a.currentValue || 0)) }] : positionGroups.filter(group => activePositionCategory === group.key)).map(group => (
+          <section className="position-category-group" key={group.key} aria-label={group.label}>
+            {group.key !== "all" && <div className="position-category-heading">
+              <h4><span className="allocation-swatch" style={{ background: allocationColor(group.key) }} aria-hidden="true" />{group.label}</h4>
+              <span>{group.positions.length} {group.positions.length === 1 ? "Position" : "Positionen"} · {formatCurrency(group.totalValue)}</span>
+            </div>}
+            <div id={`position-list-${group.key}`} className={`position-card-grid mobile-position-list${expandedPositionCategory === group.key ? " is-expanded" : ""}`}>
+              {group.positions.map(position => <PositionCard key={position.assetKey} position={position} onSelectAsset={onSelectAsset} marketHistoryRefreshKey={marketHistoryRefreshKey} />)}
+            </div>
+            {group.positions.length > 5 && <button type="button" className="secondary-button mobile-positions-toggle" aria-expanded={expandedPositionCategory === group.key} aria-controls={`position-list-${group.key}`} onClick={() => setExpandedPositionCategory(expandedPositionCategory === group.key ? null : group.key)}>
+              {expandedPositionCategory === group.key ? "Weniger anzeigen" : `Alle ${group.positions.length} Positionen anzeigen`}
+            </button>}
+          </section>
+        ))}
+        {!positions.length && <p className="assets-empty">Keine offenen Positionen vorhanden.</p>}
+      </section>
+
+      <section id="portfolio-allocation" tabIndex={-1} className="table-card snapshot-card allocation-card">
         <div className="section-heading">
           <h3>Allokation</h3>
           <span>{allocation.length} Kategorien</span>
@@ -186,42 +228,30 @@ export default function PortfolioHome({ data, loading, error, onSelectAsset, cas
                       </span>
                     </td>
                     <td>{formatCurrency(item.currentValue)}</td>
+                    {item.category === "cash" ? <td colSpan={4} /> : <>
                     <td className={item.costBasis == null ? "muted" : undefined}>{item.costBasis == null ? "-" : formatCurrency(item.costBasis)}</td>
                     <td>{formatPercent(item.percent)}</td>
                     <td className={item.unrealizedProfit == null ? "muted" : Number(item.unrealizedProfit || 0) >= 0 ? "positive strong" : "negative strong"}>
                       {item.unrealizedProfit == null ? "-" : formatCurrency(item.unrealizedProfit)}
+                      {item.unrealizedProfit != null && <span className="allocation-return-percent">{formatPercent(item.unrealizedProfitPercent)}</span>}
                     </td>
                     <td className={item.realizedProfit == null ? "muted" : Number(item.realizedProfit || 0) >= 0 ? "positive strong" : "negative strong"}>
                       {item.realizedProfit == null ? "-" : formatCurrency(item.realizedProfit)}
                     </td>
+                    </>}
                   </tr>
                 ))}
               </tbody>
             </AdaptiveTable>
           </div>
           <div className="allocation-mobile-list">
-            {allocation.map(item => (
-              <article key={item.category} className="allocation-mobile-card" {...categoryNavigationProps(item.category)}>
-                <header>
-                  <span className="allocation-label">
-                    <span className="allocation-swatch" style={{ background: allocationColor(item.category) }} />
-                    {item.categoryLabel}
-                  </span>
-                  <strong>{formatPercent(item.percent)}</strong>
-                </header>
-                <div>
-                  <span><small>Wert</small><strong>{formatCurrency(item.currentValue)}</strong></span>
-                  <span><small>Restliche Kostenbasis</small><strong className={item.costBasis == null ? "muted" : undefined}>{item.costBasis == null ? "–" : formatCurrency(item.costBasis)}</strong></span>
-                  <span><small>Unrealisiert</small><strong className={item.unrealizedProfit == null ? "muted" : Number(item.unrealizedProfit || 0) >= 0 ? "positive" : "negative"}>{item.unrealizedProfit == null ? "–" : formatCurrency(item.unrealizedProfit)}</strong></span>
-                  <span><small>Realisiert</small><strong className={item.realizedProfit == null ? "muted" : Number(item.realizedProfit || 0) >= 0 ? "positive" : "negative"}>{item.realizedProfit == null ? "–" : formatCurrency(item.realizedProfit)}</strong></span>
-                </div>
-              </article>
-            ))}
+            {allocation.map(item => <AllocationMobileCard key={item.category} item={item} categoryNavigationProps={categoryNavigationProps} />)}
           </div>
           <AllocationPie allocation={allocation} categoryNavigationProps={categoryNavigationProps} />
         </div>
       </section>
 
+      <MobileDisclosure title="Beste & schwächste Position">
       <div className="overview-grid">
         <section className="top-card">
           <h3>Beste Position</h3>
@@ -242,32 +272,7 @@ export default function PortfolioHome({ data, loading, error, onSelectAsset, cas
         </section>
       </div>
 
-      <section id="open-positions" ref={positionsRef} tabIndex={-1} aria-label="Offene Positionen" className="table-card portfolio-positions-card portfolio-positions-target">
-        <div className="section-heading">
-          <h3>Offene Positionen</h3>
-          <span>{positions.length} Positionen</span>
-        </div>
-        <p className="portfolio-position-description">Marktwert und unrealisierte Ergebnisse auf einen Blick. Kostenbasis und weitere Kennzahlen findest du in den Positionsdetails.</p>
-        {positions.length > 0 && <div className="position-category-filters" role="group" aria-label="Offene Positionen nach Anlageklasse filtern">
-          {[{ key: "all", label: "Alle", positions }, ...positionGroups].map(group => (
-            <button key={group.key} type="button" className="secondary-button position-category-filter" aria-pressed={activePositionCategory === group.key} onClick={() => setSelectedPositionCategory(group.key)}>
-              {group.label} <span>{group.positions.length}</span>
-            </button>
-          ))}
-        </div>}
-        {(activePositionCategory === "all" ? [{ key: "all", label: "Alle Positionen", positions: [...positions].sort((a, b) => Number(b.currentValue || 0) - Number(a.currentValue || 0)) }] : positionGroups.filter(group => activePositionCategory === group.key)).map(group => (
-          <section className="position-category-group" key={group.key} aria-label={group.label}>
-            {group.key !== "all" && <div className="position-category-heading">
-              <h4><span className="allocation-swatch" style={{ background: allocationColor(group.key) }} aria-hidden="true" />{group.label}</h4>
-              <span>{group.positions.length} {group.positions.length === 1 ? "Position" : "Positionen"} · {formatCurrency(group.totalValue)}</span>
-            </div>}
-            <div className="position-card-grid">
-              {group.positions.map(position => <PositionCard key={position.assetKey} position={position} onSelectAsset={onSelectAsset} marketHistoryRefreshKey={marketHistoryRefreshKey} />)}
-            </div>
-          </section>
-        ))}
-        {!positions.length && <p className="assets-empty">Keine offenen Positionen vorhanden.</p>}
-      </section>
+      </MobileDisclosure>
 
       <section className="table-card portfolio-positions-card portfolio-watchlist-card">
         <div className="section-heading">
@@ -323,12 +328,18 @@ function PositionCard({ position, onSelectAsset, marketHistoryRefreshKey, watchl
   const positionDayChange = dayChange?.amount ?? null;
   const positive = todayPercent == null ? Number(position.unrealizedProfit || 0) >= 0 : todayPercent >= 0;
   const marketDayLabel = marketDateLabel(points.at(-1)?.date);
-  const min = prices.length ? Math.min(...prices) : 0;
-  const max = prices.length ? Math.max(...prices) : 1;
-  const span = max - min || Math.max(Math.abs(max) * .01, 1);
-  const line = prices.map((price, index) => `${prices.length === 1 ? 160 : index / (prices.length - 1) * 320},${92 - (price - min) / span * 80}`).join(" ");
+  const { min, span } = marketPriceDomain(prices);
+  const line = points.filter(point => Number.isFinite(Number(point.close)) && Number.isFinite(new Date(point.date).getTime()))
+    .map(point => `${marketTimeFraction(point.date, points[0]?.date, points.at(-1)?.date) * 320},${92 - (Number(point.close) - min) / span * 80}`).join(" ");
 
   const openChart = () => onSelectAsset(position, { target: "chart" });
+
+  const chartPreview = <>
+    <div className="position-card-chart">
+      {prices.length > 1 ? <svg viewBox="0 0 320 100" preserveAspectRatio="none" role="img" aria-label={`Kursverlauf ${assetTitle(position)} · ${marketDayLabel}`}><line x1="0" x2="320" y1="50" y2="50" /><polyline vectorEffect="non-scaling-stroke" points={line} className={positive ? "positive-line" : "negative-line"} /></svg> : <div className="position-chart-placeholder">{chartError ? "Tageschart nicht verfügbar" : "Tageschart wird geladen …"}</div>}
+    </div>
+    <div className="position-card-today"><span>Asset-Kursänderung<small>{marketDayLabel} · pro Einheit</small></span><strong className={todayPercent == null ? "muted" : positive ? "positive" : "negative"}>{todayPercent == null ? "–" : <>{todayPercent >= 0 ? "+" : ""}{formatPercent(todayPercent)}{assetPriceChange != null && <small>{assetPriceChange >= 0 ? "+" : ""}{formatPrice(assetPriceChange)}{historyMeta?.unit ? `/${historyMeta.unit}` : ""}</small>}</>}</strong></div>
+  </>;
 
   return <article className="position-card">
     <div className="position-card-chart-link" role="button" tabIndex={0} aria-label={`Chart für ${assetTitle(position)} öffnen`} onClick={openChart} onKeyDown={event => {
@@ -341,16 +352,14 @@ function PositionCard({ position, onSelectAsset, marketHistoryRefreshKey, watchl
       <div className="position-card-identity"><span className="position-asset-mark" aria-hidden="true">{assetSymbol(position).slice(0, 2)}</span><div><strong title={assetTitle(position)}>{assetTitle(position)}</strong><small>{assetSymbol(position)} · {categoryName(position.category)}</small></div></div>
       <div className="position-card-value"><strong>{watchlist ? (chartError ? "–" : watchPrice || "Lädt …") : (position.currentValue == null ? "–" : formatCurrency(position.currentValue))}</strong><small>{watchlist ? "Aktueller Marktkurs" : position.currentPrice == null ? "Kurs –" : `${formatPrice(position.currentPrice)} · ${position.priceSource === "Bitpanda Portfolio API" ? "Bitpanda-Portfolio" : "Ticker-Ersatz"}`}</small></div>
     </header>
-    <div className="position-card-chart">
-      {prices.length > 1 ? <svg viewBox="0 0 320 100" preserveAspectRatio="none" role="img" aria-label={`Kursverlauf ${assetTitle(position)} · ${marketDayLabel}`}><line x1="0" x2="320" y1="50" y2="50" /><polyline points={line} className={positive ? "positive-line" : "negative-line"} /></svg> : <div className="position-chart-placeholder">{chartError ? "Tageschart nicht verfügbar" : "Tageschart wird geladen …"}</div>}
-    </div>
-    <div className="position-card-today"><span>Asset-Kursänderung<small>{marketDayLabel} · pro Einheit</small></span><strong className={todayPercent == null ? "muted" : positive ? "positive" : "negative"}>{todayPercent == null ? "–" : <>{todayPercent >= 0 ? "+" : ""}{formatPercent(todayPercent)}{assetPriceChange != null && <small>{assetPriceChange >= 0 ? "+" : ""}{formatPrice(assetPriceChange)}{historyMeta?.unit ? `/${historyMeta.unit}` : ""}</small>}</>}</strong></div>
+    {chartPreview}
     </div>
     {!watchlist && <dl className="position-card-summary">
       <div><dt>Unrealisiert</dt><dd className={position.unrealizedProfit == null ? "muted" : position.unrealizedProfit >= 0 ? "positive" : "negative"}>{formatCurrency(position.unrealizedProfit)}<small>{formatPercent(position.unrealizedProfitPercent)}</small></dd></div>
       <div><dt>Restmenge</dt><dd>{formatNumber(position.currentQuantity)}</dd></div>
     </dl>}
     <details className="position-card-details"><summary>{watchlist ? "Asset-Informationen" : "Positionsdetails"}</summary>
+    <div className="position-mobile-chart">{chartPreview}</div>
     {historyMeta?.extendedHours && <p className="data-note">Die Asset-Kursänderung berücksichtigt auch die Vor- und Nachbörse.</p>}
     {watchlist ? <dl><div><dt>Anlageklasse</dt><dd>{categoryName(position.category)}</dd></div><div><dt>Status</dt><dd>Watchlist</dd></div></dl> : <dl>
       <div><dt>Restmenge</dt><dd>{formatNumber(position.currentQuantity)}</dd></div>
@@ -399,6 +408,25 @@ function AssetMini({ asset, onSelectAsset }) {
       </strong>
     </button>
   );
+}
+
+function AllocationMobileCard({ item, categoryNavigationProps }) {
+  const navigation = categoryNavigationProps(item.category);
+  const label = <span className="allocation-label"><span className="allocation-swatch" style={{ background: allocationColor(item.category) }} />{item.categoryLabel}</span>;
+  if (item.category === "cash") return <article className="allocation-mobile-card allocation-mobile-cash">
+    <div className="allocation-mobile-row">{label}<strong className="allocation-mobile-value">{formatCurrency(item.currentValue)}</strong></div>
+  </article>;
+  return <details className="allocation-mobile-card">
+    <summary className="allocation-mobile-row">
+      {label}<span className="allocation-mobile-percent">{formatPercent(item.percent)}</span><strong className="allocation-mobile-value">{formatCurrency(item.currentValue)}</strong><span className="allocation-mobile-toggle" aria-hidden="true" />
+    </summary>
+    <dl className="allocation-mobile-details">
+      <div><dt>Restliche Kostenbasis</dt><dd className={item.costBasis == null ? "muted" : undefined}>{item.costBasis == null ? "–" : formatCurrency(item.costBasis)}</dd></div>
+      <div><dt>Unrealisiert</dt><dd className={item.unrealizedProfit == null ? "muted" : item.unrealizedProfit >= 0 ? "positive" : "negative"}>{item.unrealizedProfit == null ? "–" : <>{formatCurrency(item.unrealizedProfit)}<span className="allocation-return-percent">{formatPercent(item.unrealizedProfitPercent)}</span></>}</dd></div>
+      <div><dt>Realisiert</dt><dd className={item.realizedProfit == null ? "muted" : item.realizedProfit >= 0 ? "positive" : "negative"}>{item.realizedProfit == null ? "–" : formatCurrency(item.realizedProfit)}</dd></div>
+    </dl>
+    {navigation.onClick && <button type="button" className="secondary-button allocation-show-positions" onClick={navigation.onClick}>Positionen anzeigen</button>}
+  </details>;
 }
 
 function AllocationPie({ allocation, categoryNavigationProps }) {
@@ -487,6 +515,7 @@ function buildAllocation(positions, liquidBalance = {}, profitAssets = []) {
   return Array.from(map.values())
     .map(item => ({
       ...item,
+      unrealizedProfitPercent: item.unrealizedProfit != null && item.costBasis > 0 ? item.unrealizedProfit / item.costBasis * 100 : null,
       percent: total > 0 ? item.currentValue / total * 100 : null
     }))
     .sort((a, b) => Number(a.category === "cash") - Number(b.category === "cash") || Number(b.currentValue || 0) - Number(a.currentValue || 0));
